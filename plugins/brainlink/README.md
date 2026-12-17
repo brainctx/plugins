@@ -28,7 +28,9 @@ codex plugin marketplace add ugglr/brainlink-plugins && codex plugin add brainli
 codex mcp login brainlink
 ```
 
-Already connected to Brainlink another way (the claude.ai connector in Claude Code, the ChatGPT connector in Codex)? The plugin's server is `https://mcp.brainctx.com/mcp/oauth`. In Claude Code it takes the place of a connector with that same URL, so sign in to it once with `/mcp`. A connector still on the old address (`brainlink-synapse-z5zix.ondigitalocean.app`) keeps working but shows up as a second Brainlink: remove it, or add it again with the new URL. To keep your connector instead of the plugin's server, drop just the plugin's server and keep its hooks and skill:
+Updating from 0.3.16 or earlier: the server's address changed, so sign in once more (`/mcp` in Claude Code, `codex mcp login brainlink` in Codex).
+
+Already connected to Brainlink another way (the claude.ai connector in Claude Code, the ChatGPT connector in Codex)? The plugin's server is `https://mcp.brainctx.com/mcp/oauth`. In the Claude Code terminal it takes the place of a claude.ai connector with that same URL, so sign in to it once with `/mcp`. There, a connector still on the old address (`brainlink-synapse-z5zix.ondigitalocean.app`) keeps working but shows up as a second Brainlink: on claude.ai, replace it with one on the new URL. Only removing it would also disconnect claude.ai and Claude Desktop. To keep your connector instead of the plugin's server, drop just the plugin's server and keep its hooks and skill:
 
 - Claude Code, in `~/.claude/settings.json`: `"deniedMcpServers": [{ "serverName": "plugin:brainlink:brainlink" }]` (by name: a `serverUrl` entry would block the connector too).
 - Codex, in `~/.codex/config.toml`: a `[mcp_servers.brainlink]` table with the same `url` and `enabled = false`.
