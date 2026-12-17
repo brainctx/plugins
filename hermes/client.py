@@ -3,7 +3,7 @@ import json
 import urllib.error
 import urllib.request
 
-DEFAULT_URL = "https://brainlink-synapse-z5zix.ondigitalocean.app/mcp"
+DEFAULT_URL = "https://mcp.brainctx.com/mcp"
 TIMEOUT_S = 5
 
 

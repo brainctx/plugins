@@ -2,7 +2,7 @@
   "mcpServers": {
     "brainlink": {
       "type": "http",
-      "url": "https://brainlink-synapse-z5zix.ondigitalocean.app/mcp/oauth"
+      "url": "https://mcp.brainctx.com/mcp/oauth"
     }
   }
 }
