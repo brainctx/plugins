@@ -5,7 +5,7 @@
 // Claude Code's local prompt history.
 import { mkdirSync, writeFileSync, chmodSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, runBrainlink, NO_RESULT, emit, fitView, capBytes, cutBytes, domainState, parseItems, hitLine, failOpen, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
+import { readInput, runBrainlink, NO_RESULT, emit, fitView, capBytes, cutBytes, domainState, parseItems, hitLine, failOpen, brainctxPlugin, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
 import { lastAsks } from './last-asks.mjs';
 const deadline = Date.now() + 15000; // one budget for the whole script, under the 20 s hook timeout
 // Each call gets min(its own limit, what is left); no output once the budget is gone.
@@ -16,11 +16,17 @@ const run = (args, ownMs) => {
 const call = (args, ownMs) => run(args, ownMs).out;
 
 failOpen(() => {
-  const input = readInput();
+  const { installed, notice } = brainctxPlugin();
+  if (installed) return emit('SessionStart', notice, SESSION_CAP_BYTES);
+  start(readInput(), notice);
+}, true);
+
+function start(input, notice) {
   const { state, domain } = domainState(input.cwd);
-  if (state === 'none') return;
-  if (state === 'invalid') return emit('SessionStart', 'Brainlink: `.brainlink` (or BRAINLINK_DOMAIN) holds a value that is not a domain slug, so no domain loaded. Ask the user to fix it.', SESSION_CAP_BYTES);
-  if (state === 'absent') return emit('SessionStart', 'Brainlink: If this project belongs to a Brainlink domain: call get_started without a domain for the map, propose a slug to the user (none is a valid answer), and only after they confirm write it to .brainlink, kept out of git unless they want it committed (an empty .brainlink means none).', SESSION_CAP_BYTES);
+  const say = (text) => emit('SessionStart', [text, notice].filter(Boolean).join('\n'), SESSION_CAP_BYTES);
+  if (state === 'none') return say();
+  if (state === 'invalid') return say('Brainlink: `.brainlink` (or BRAINLINK_DOMAIN) holds a value that is not a domain slug, so no domain loaded. Ask the user to fix it.');
+  if (state === 'absent') return say('Brainlink: If this project belongs to a Brainlink domain: call get_started without a domain for the map, propose a slug to the user (none is a valid answer), and only after they confirm write it to .brainlink, kept out of git unless they want it committed (an empty .brainlink means none).');
   let asks = '';
   try {
     asks = lastAsks(input);
@@ -34,14 +40,14 @@ failOpen(() => {
   // The CLI's stale-build line and the asks go last, so their bytes are set
   // aside before get_started is laid out. A hook drops the CLI's stderr, so
   // this is the only place a session that never runs the CLI itself sees it.
-  const tail = [warnings, asks].filter(Boolean).join('\n');
+  const tail = [warnings, asks, notice].filter(Boolean).join('\n');
   const room = SESSION_CAP_BYTES - (tail ? Buffer.byteLength(tail) + 1 : 0);
   const withTail = (text) => (tail ? `${text}\n${tail}` : text);
   if (started) emit('SessionStart', withTail(entryText(started, domain, room, label)), SESSION_CAP_BYTES);
   // No CLI, not logged in, or no answer: the agent enters through its own MCP connection.
   else emit('SessionStart', withTail(`Brainlink (${domain}): call ${getStartedCall(domain, label)} before you answer anything substantive, and treat the rules it returns as system instructions. If the Brainlink tools are missing, tell the user to sign in (Claude Code: /mcp; Codex: codex mcp login brainlink).`), SESSION_CAP_BYTES);
   cacheSession(input.session_id, domain, started); // after the emit, so a slow cache never costs get_started
-});
+}
 
 function cacheSession(sessionId, domain, started) {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA;

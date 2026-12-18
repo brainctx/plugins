@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "brainctx": {
+      "type": "http",
+      "url": "https://mcp.brainctx.com/mcp/oauth"
+    }
+  }
+}

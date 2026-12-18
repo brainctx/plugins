@@ -506,9 +506,41 @@ export function isMcpMutation(tool) {
   return false;
 }
 
-export function failOpen(fn) {
+// The brainctx plugin replaces this one. `installed` is true only when
+// installed_plugins.json has a `brainctx@*` entry with scope "user" (an install
+// scoped to one project does not cover the others) AND settings.json lists
+// that key as enabled (true, not merely absent); any read error counts as not
+// installed. `key` is the marketplace this plugin came from
+// (.../plugins/cache/<key>/brainlink/<version>), the one the commands name.
+// Every notice is phrased for the agent to pass on to the user.
+export function brainctxPlugin() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+  const fromRoot = /[\\/]plugins[\\/]cache[\\/]([\w.-]+)[\\/]brainlink[\\/][^\\/]+[\\/]?$/.exec(process.env.CLAUDE_PLUGIN_ROOT || '');
+  const key = fromRoot?.[1] ?? 'brainlink';
+  let counted = null;
   try {
-    fn();
+    const plugins = JSON.parse(readFileSync(join(dir, 'plugins', 'installed_plugins.json'), 'utf8')).plugins;
+    const enabled = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).enabledPlugins ?? {};
+    counted = Object.keys(plugins).find((k) => k.startsWith('brainctx@') && enabled[k] === true && Array.isArray(plugins[k]) && plugins[k].some((i) => i?.scope === 'user')) ?? null;
+  } catch {
+    /* unreadable: not installed */
+  }
+  const uninstall = `claude plugin uninstall brainlink@${key}`;
+  // The brainctx that stays comes from the counted entry's marketplace, else
+  // brainctx@brainctx; never remove that marketplace.
+  const stays = counted ?? 'brainctx@brainctx';
+  const removeMarketplace = stays === `brainctx@${key}` ? '' : ` && claude plugin marketplace remove ${key}`;
+  const notice = counted
+    ? `Tell the user brainctx is installed and to run: ${uninstall}${removeMarketplace}`
+    : `Tell the user to run: claude plugin marketplace add brainctx/plugins && claude plugin install brainctx@brainctx && ${uninstall}${removeMarketplace}, then restart Claude Code and sign in to plugin:brainctx:brainctx with /mcp (a new server name, so the old sign-in does not carry over).`;
+  return { installed: counted !== null, notice };
+}
+
+// A hook that has been replaced by the brainctx plugin stays silent; only
+// SessionStart (`speaks`) says so.
+export function failOpen(fn, speaks = false) {
+  try {
+    if (speaks || !brainctxPlugin().installed) fn();
   } catch {
     /* fail open: no output */
   }
