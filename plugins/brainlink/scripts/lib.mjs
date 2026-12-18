@@ -28,14 +28,16 @@ export function readInput() {
 const SAFE_DIRS = (process.env.PATH || '').split(delimiter).filter(isAbsolute);
 
 function cliPath() {
-  for (const dir of SAFE_DIRS) {
-    const p = join(dir, 'brainlink');
-    try {
-      if (!statSync(p).isFile()) continue;
-      accessSync(p, constants.X_OK);
-      return p;
-    } catch {
-      /* not here, or not executable */
+  for (const name of ['brainctx', 'brainlink']) {
+    for (const dir of SAFE_DIRS) {
+      const p = join(dir, name);
+      try {
+        if (!statSync(p).isFile()) continue;
+        accessSync(p, constants.X_OK);
+        return p;
+      } catch {
+        /* not here, or not executable */
+      }
     }
   }
   return null;
@@ -50,9 +52,11 @@ function cliPath() {
 // quotes a shell still reads `$`, backticks and backslashes. A Windows path
 // has backslashes, so there the warning comes without the command.
 const STALE_BUILD = 'Warning: this brainlink build is older than its source';
+// The CLI says brainctx from #972 on; either wording is the same warning.
+const STALE_LINE = /^Warning: this brain(?:link|ctx) build is older than its source/;
 const PLAIN_PATH = /^[\p{L}\p{N} _.@+/-]{1,200}$/u;
 export function staleWarning(cli, stderr) {
-  if (!stderr.split('\n').some((line) => line.startsWith(STALE_BUILD))) return '';
+  if (!stderr.split('\n').some((line) => STALE_LINE.test(line))) return '';
   let rebuild = '';
   try {
     const root = dirname(dirname(realpathSync(cli)));
@@ -404,8 +408,9 @@ export const isWork = (cmd) => WORK_CMD.test(cmd);
 // command position. Known limit, as with WORK_CMD: an echo "...; brainlink save x"
 // counts. Shipped work (isWork) is never a write: a commit message or heredoc
 // line starting `brainlink save` must not silence its nudge.
-const BL_WRITE = '(?:save|update_\\w+|create_\\w+|open_thread|close_thread|add_links|remove_links|brainlink_write)';
-const BL_WRITE_CMD = new RegExp(`${AT_CMD}brainlink\\s+${BL_WRITE}\\b`);
+const BL_WRITE = '(?:save|update_\\w+|create_\\w+|open_thread|close_thread|add_links|remove_links|brain(?:link|ctx)_write)';
+const BL_WRITE_CMD = new RegExp(`${AT_CMD}brain(?:link|ctx)\\s+${BL_WRITE}\\b`);
+const BRAIN_TOOL = /brain(?:link|ctx)/;
 const BL_WRITE_TOOL = new RegExp(`^${BL_WRITE}$`);
 // A board post or check-in goes through brainlink_write but saves nothing
 // durable, so it never silences the nudge. By MCP, `args.tool` says which
@@ -413,7 +418,7 @@ const BL_WRITE_TOOL = new RegExp(`^${BL_WRITE}$`);
 // as the shell would read it (quotes, adjacent segments, escapes) and then as
 // JSON (its top-level `tool`), never by a word anywhere in the command. Such
 // a command is taken out before the test; any other write still counts.
-const GATEWAY_AT = /brainlink\s+brainlink_write\s+/g;
+const GATEWAY_AT = /brain(?:link|ctx)\s+brain(?:link|ctx)_write\s+/g;
 const isBoardPayload = (json) => {
   try {
     return String(JSON.parse(json)?.tool ?? '').startsWith('board_');
@@ -465,8 +470,8 @@ const withoutBoardCalls = (cmd) => {
 export const isBrainlinkWrite = (tool, cmd, args) => {
   if (isWork(cmd)) return false;
   const name = tool.split(/__|\._/).pop();
-  if (tool.includes('brainlink') && BL_WRITE_TOOL.test(name)) {
-    return !(name === 'brainlink_write' && String(args?.tool ?? '').startsWith('board_'));
+  if (BRAIN_TOOL.test(tool) && BL_WRITE_TOOL.test(name)) {
+    return !(/^brain(?:link|ctx)_write$/.test(name) && String(args?.tool ?? '').startsWith('board_'));
   }
   return BL_WRITE_CMD.test(withoutBoardCalls(cmd));
 };
@@ -488,7 +493,7 @@ const WRITE_VERBS = new Set(
     'label pin unpin accept decline purchase').split(' '),
 );
 export function isMcpMutation(tool) {
-  if (!tool.startsWith('mcp__') || tool.includes('brainlink')) return false;
+  if (!tool.startsWith('mcp__') || BRAIN_TOOL.test(tool)) return false;
   const words = tool.split(/__|\._/).pop().toLowerCase().split(/[-_.]/);
   if (words.some((w) => PLUMBING.has(w))) return false;
   for (const word of words) {

@@ -16,7 +16,7 @@ failOpen(() => {
   const sid = input.session_id;
   const error = String(input.error ?? '');
   if (!dataDir || !/^[\w-]+$/.test(sid ?? '') || String(input.agent_type ?? '').startsWith('bench-')) return;
-  if (input.is_interrupt || !error || String(input.tool_name ?? '').includes('brainlink')) return;
+  if (input.is_interrupt || !error || /brain(?:link|ctx)/.test(input.tool_name ?? '')) return;
   const file = join(dataDir, `errorfix-${sid}.json`);
   const cache = JSON.parse(readFileSync(file, 'utf8')); // no file: no fixes this session
   const { fixes, shown } = cache;

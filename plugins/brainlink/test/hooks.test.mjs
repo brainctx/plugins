@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork } from '../scripts/lib.mjs';
+import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite } from '../scripts/lib.mjs';
 
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 
@@ -151,6 +151,7 @@ test('staleWarning: the rebuild command only for a checkout that resolves and ha
   const stderr = 'Warning: this brainlink build is older than its source, anything at all';
   const plain = cli('plain');
   assert.equal(staleWarning(plain, 'error: not logged in'), '');
+  assert.equal(staleWarning(cli('ctx$HOME'), 'Warning: this brainctx build is older than its source, anything'), said);
   assert.match(staleWarning(plain, stderr), /^Warning: [^"]* Rebuild: yarn --cwd "[^"]*\/plain" build$/);
   // A shell would expand these inside the quotes, so the command is left out.
   assert.equal(staleWarning(cli('a$HOME'), stderr), said);
@@ -1820,4 +1821,33 @@ test('fitView: a large map never pushes out open threads or projects; it comes i
   assert.ok(line.includes(JSON.stringify(view.you.map.howToKeep)));
   assert.doesNotMatch(line, /s{50}/);
   assert.doesNotMatch(text, /left out/);
+});
+
+test('the brainctx spelling is read like the brainlink one: tools, commands, board calls', () => {
+  assert.equal(isBrainlinkWrite('mcp__claude_ai_brainctx__save', '', {}), true);
+  assert.equal(isBrainlinkWrite('mcp__claude_ai_brainctx__search', '', {}), false);
+  assert.equal(isBrainlinkWrite('mcp__brainctx__brainctx_write', '', { tool: 'move_memory' }), true);
+  assert.equal(isBrainlinkWrite('mcp__brainctx__brainctx_write', '', { tool: 'board_post' }), false);
+  assert.equal(isBrainlinkWrite('mcp__brainlink__brainctx_write', '', { tool: 'board_post' }), false);
+  assert.equal(isBrainlinkWrite('Bash', 'brainctx save x', {}), true);
+  assert.equal(isBrainlinkWrite('Bash', 'brainctx brainctx_write \'{"tool":"board_post","args":{}}\'', {}), false);
+  assert.equal(isBrainlinkWrite('Bash', 'brainctx brainctx_write \'{"tool":"move_memory","args":{}}\'', {}), true);
+  assert.equal(isBrainlinkWrite('Bash', 'brainlink brainctx_write \'{"tool":"board_post","args":{}}\'', {}), false);
+  assert.equal(isBrainlinkWrite('Bash', 'brainctx get_started', {}), false);
+});
+
+test('the CLI lookup prefers brainctx and falls back to brainlink', () => {
+  const run = (names) => {
+    const e = env({ stub: false });
+    for (const n of names) {
+      writeFileSync(join(e.root, 'bin', n), `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify({ you: { rules: [n] } }))});\n`);
+      chmodSync(join(e.root, 'bin', n), 0o755);
+    }
+    return ctx(e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme' }).out);
+  };
+  assert.match(run(['brainctx']), /brainctx/);
+  assert.match(run(['brainlink']), /brainlink/);
+  const both = run(['brainlink', 'brainctx']);
+  assert.match(both, /brainctx/);
+  assert.doesNotMatch(both, /"brainlink"/);
 });
