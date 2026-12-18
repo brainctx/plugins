@@ -8,7 +8,7 @@
 // (subagents share their parent's session id, so `shown` is keyed by agent).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, emit, capBytes, failOpen, CAP_BYTES } from './lib.mjs';
+import { readInput, emit, capBytes, failOpen, CAP_BYTES, BRAIN_TOOL } from './lib.mjs';
 
 failOpen(() => {
   const input = readInput();
@@ -16,7 +16,7 @@ failOpen(() => {
   const sid = input.session_id;
   const error = String(input.error ?? '');
   if (!dataDir || !/^[\w-]+$/.test(sid ?? '') || String(input.agent_type ?? '').startsWith('bench-')) return;
-  if (input.is_interrupt || !error || /brain(?:link|ctx)/.test(input.tool_name ?? '')) return;
+  if (input.is_interrupt || !error || BRAIN_TOOL.test(input.tool_name ?? '')) return;
   const file = join(dataDir, `errorfix-${sid}.json`);
   const cache = JSON.parse(readFileSync(file, 'utf8')); // no file: no fixes this session
   const { fixes, shown } = cache;

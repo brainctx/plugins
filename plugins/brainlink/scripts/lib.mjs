@@ -43,8 +43,9 @@ function cliPath() {
   return null;
 }
 
-// How the CLI's line for a build older than its source starts (cli/src/stale.ts
-// in ugglr/brainlink). stderr only answers whether it is there: on a failed
+// The CLI's line for a build older than its source (cli/src/stale.ts in
+// ugglr/brainlink) is detected by STALE_LINE; STALE_BUILD is only the hook's
+// own sentence. stderr only answers whether it is there: on a failed
 // call the CLI also writes the server's error body to stderr, so no stderr
 // text is passed on. The sentence is built here, and names the checkout only
 // when the CLI on disk is `<checkout>/dist/index.js`, as `npm link` leaves it,
@@ -53,7 +54,9 @@ function cliPath() {
 // has backslashes, so there the warning comes without the command.
 const STALE_BUILD = 'Warning: this brainlink build is older than its source';
 // The CLI says brainctx from #972 on; either wording is the same warning.
-const STALE_LINE = /^Warning: this brain(?:link|ctx) build is older than its source/;
+// The brain's two spellings, one written once; the regexes below are built from it.
+export const BRAIN_TOOL_SRC = 'brain(?:link|ctx)';
+const STALE_LINE = new RegExp(`^Warning: this ${BRAIN_TOOL_SRC} build is older than its source`);
 const PLAIN_PATH = /^[\p{L}\p{N} _.@+/-]{1,200}$/u;
 export function staleWarning(cli, stderr) {
   if (!stderr.split('\n').some((line) => STALE_LINE.test(line))) return '';
@@ -403,14 +406,14 @@ const WORK_CMD = new RegExp(
 
 export const isWork = (cmd) => WORK_CMD.test(cmd);
 
-// A write to Brainlink itself: an MCP tool (any prefix containing `brainlink`)
+// A write to Brainlink itself: an MCP tool (any prefix containing `brainlink` or `brainctx`)
 // whose last name segment is a write, or the CLI with a write tool name in
 // command position. Known limit, as with WORK_CMD: an echo "...; brainlink save x"
 // counts. Shipped work (isWork) is never a write: a commit message or heredoc
 // line starting `brainlink save` must not silence its nudge.
-const BL_WRITE = '(?:save|update_\\w+|create_\\w+|open_thread|close_thread|add_links|remove_links|brain(?:link|ctx)_write)';
-const BL_WRITE_CMD = new RegExp(`${AT_CMD}brain(?:link|ctx)\\s+${BL_WRITE}\\b`);
-const BRAIN_TOOL = /brain(?:link|ctx)/;
+const BL_WRITE = `(?:save|update_\\w+|create_\\w+|open_thread|close_thread|add_links|remove_links|${BRAIN_TOOL_SRC}_write)`;
+const BL_WRITE_CMD = new RegExp(`${AT_CMD}${BRAIN_TOOL_SRC}\\s+${BL_WRITE}\\b`);
+export const BRAIN_TOOL = new RegExp(BRAIN_TOOL_SRC);
 const BL_WRITE_TOOL = new RegExp(`^${BL_WRITE}$`);
 // A board post or check-in goes through brainlink_write but saves nothing
 // durable, so it never silences the nudge. By MCP, `args.tool` says which
@@ -418,7 +421,7 @@ const BL_WRITE_TOOL = new RegExp(`^${BL_WRITE}$`);
 // as the shell would read it (quotes, adjacent segments, escapes) and then as
 // JSON (its top-level `tool`), never by a word anywhere in the command. Such
 // a command is taken out before the test; any other write still counts.
-const GATEWAY_AT = /brain(?:link|ctx)\s+brain(?:link|ctx)_write\s+/g;
+const GATEWAY_AT = new RegExp(`${BRAIN_TOOL_SRC}\\s+${BRAIN_TOOL_SRC}_write\\s+`, 'g');
 const isBoardPayload = (json) => {
   try {
     return String(JSON.parse(json)?.tool ?? '').startsWith('board_');
@@ -471,7 +474,7 @@ export const isBrainlinkWrite = (tool, cmd, args) => {
   if (isWork(cmd)) return false;
   const name = tool.split(/__|\._/).pop();
   if (BRAIN_TOOL.test(tool) && BL_WRITE_TOOL.test(name)) {
-    return !(/^brain(?:link|ctx)_write$/.test(name) && String(args?.tool ?? '').startsWith('board_'));
+    return !(new RegExp(`^${BRAIN_TOOL_SRC}_write$`).test(name) && String(args?.tool ?? '').startsWith('board_'));
   }
   return BL_WRITE_CMD.test(withoutBoardCalls(cmd));
 };

@@ -779,6 +779,7 @@ test('PostToolUse: an MCP call that changes something elsewhere, or a user answe
     'mcp__chrome-devtools__close_page',
     'mcp__cms__complete_authentication',
     'mcp__claude_ai_brainlink__create_domain',
+    'mcp__claude_ai_brainctx__create_domain',
     'Read',
   ]) {
     assert.equal(postRun(quiet, { tool_name, tool_input: {} }).out, '', tool_name);
@@ -968,6 +969,7 @@ test('PostToolUseFailure: silent for interrupts, Brainlink tools, bench- agents,
   for (const input of [
     { is_interrupt: true },
     { tool_name: 'mcp__claude_ai_brainlink__save' },
+    { tool_name: 'mcp__claude_ai_brainctx__save' },
     { agent_id: 'a1', agent_type: 'bench-receiver-cli' },
     { error: 'Exit code 1\nsomething else' },
   ]) {
@@ -1846,7 +1848,7 @@ test('the CLI lookup prefers brainctx and falls back to brainlink', () => {
     return ctx(e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme' }).out);
   };
   assert.match(run(['brainctx']), /brainctx/);
-  assert.match(run(['brainlink']), /brainlink/);
+  assert.match(run(['brainlink']), /"brainlink"/);
   const both = run(['brainlink', 'brainctx']);
   assert.match(both, /brainctx/);
   assert.doesNotMatch(both, /"brainlink"/);
