@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite } from '../scripts/lib.mjs';
+import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation } from '../scripts/lib.mjs';
 
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 
@@ -1852,4 +1852,11 @@ test('the CLI lookup prefers brainctx and falls back to brainlink', () => {
   const both = run(['brainlink', 'brainctx']);
   assert.match(both, /brainctx/);
   assert.doesNotMatch(both, /"brainlink"/);
+});
+
+test('isMcpMutation: a brain tool is never a change elsewhere, under either name', () => {
+  for (const t of ['mcp__claude_ai_brainlink__create_domain', 'mcp__claude_ai_brainctx__create_domain', 'mcp__brainctx__brainctx_write']) {
+    assert.equal(isMcpMutation(t), false, t);
+  }
+  assert.equal(isMcpMutation('mcp__jobs__save_job'), true);
 });
