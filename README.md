@@ -2,7 +2,7 @@
 
 brainctx is one shared memory for your AI clients and teammates: https://brainctx.com, invite-only for now. This repo is its plugin marketplace for Claude Code and Codex. Codex gets the MCP server and skill; the hooks are Claude Code only for now.
 
-The service is hosted and its code is not public, so you cannot host it yourself. The plugins here and the `brainctx` command on npm are MIT. You can export what you saved at any time, as raw files or as an Obsidian vault (per export up to 15 MB of text and 10 MB of files; what did not fit is listed).
+The service is hosted and its code is not public, so you cannot host it yourself. The plugins here and the `brainctx` command on npm are MIT. You can export what you saved at any time, as raw files or as an Obsidian vault (per export up to 15 MB of text, more is refused, and 10 MB of files; files that did not fit are listed).
 
 ```bash
 # Claude Code
