@@ -45,7 +45,7 @@ _hcp = types.ModuleType("hermes_cli")
 sys.modules["hermes_cli"] = _hcp
 sys.modules["hermes_cli.config"] = _hc
 
-_root = Path(__file__).resolve().parent.parent
+_root = Path(os.environ.get("HERMES_PLUGIN") or Path(__file__).resolve().parent.parent)
 _spec = importlib.util.spec_from_file_location(
     "brainctx_hermes", _root / "__init__.py", submodule_search_locations=[str(_root)])
 bl = importlib.util.module_from_spec(_spec)
@@ -388,8 +388,8 @@ class SetupTest(unittest.TestCase):
         self.assertIs(SAVED["config"][0], cfg)
         self.assertIs(cfg["memory"]["memory_enabled"], False)
         self.assertIs(cfg["memory"]["user_profile_enabled"], False)
-        self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / "skills-brainctx"))
-        self.assertEqual(cfg["memory"]["provider"], "brainctx")
+        self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / f"skills-{bl.client.NAME}"))
+        self.assertEqual(cfg["memory"]["provider"], bl.client.NAME)
         self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_secret")
         self.assertEqual(SAVED["env"][bl.DOMAIN_ENV][0], "mydomain")
         self.assertTrue(SAVED["env"][bl.KEY_ENV][1].endswith(".env"))

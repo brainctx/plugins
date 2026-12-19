@@ -52,6 +52,8 @@ class FakeBrain:
                             **({"mine": True} if mine else {}), "properties": {skills.MARKER: True} if owned else {}}
 
     def tool(self, name, a):
+        if name in ("create_page", "update_page") and getattr(self, "bot_key", False):
+            return {"message": "bot key", "statusCode": 403, "code": "key_bot"}, True
         if name == "create_page" and getattr(self, "read_only", False):
             return {"message": "read-only key", "statusCode": 403, "code": "key_read_only"}, True
         if name == "list_pages" and getattr(self, "dead_key", False):
@@ -311,14 +313,14 @@ class SkillsTest(unittest.TestCase):
     def test_download_fresh_machine(self):
         self.brain.put("beta", skill_text("beta"))
         self.run_sync()
-        p = self.dir / "brainctx" / "beta" / "SKILL.md"
+        p = self.dir / client.NAME / "beta" / "SKILL.md"
         self.assertEqual(p.read_text(), skill_text("beta"))
         self.assertEqual(self.rec("beta").mode, Mode.SYNCED)
 
     def test_download_skips_pages_without_the_marker(self):
         self.brain.put("shared", skill_text("shared"), owned=False)
         self.run_sync()
-        self.assertFalse((self.dir / "brainctx").exists())
+        self.assertFalse((self.dir / client.NAME).exists())
         self.assertEqual(self.brain.count("get_page"), 0)
 
     def test_teammates_marked_page_is_never_downloaded_or_adopted(self):
@@ -338,7 +340,7 @@ class SkillsTest(unittest.TestCase):
         self.write("alpha", skill_text("alpha"))
         self.brain.put("alpha", skill_text("alpha"))
         self.run_sync()
-        self.assertFalse((self.dir / "brainctx").exists())
+        self.assertFalse((self.dir / client.NAME).exists())
         self.assertEqual(self.brain.count("get_page") + self.brain.count("update_page"), 0)
 
     def test_adopt_same_content_records_synced_and_writes_nothing(self):
