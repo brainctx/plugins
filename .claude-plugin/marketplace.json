@@ -1,12 +1,17 @@
 {
-  "name": "brainlink",
-  "description": "Brainlink plugins for Claude Code and Codex",
-  "owner": { "name": "Brainlink" },
+  "name": "brainctx",
+  "description": "brainctx plugins for Claude Code and Codex",
+  "owner": { "name": "brainctx" },
   "plugins": [
+    {
+      "name": "brainctx",
+      "source": "./plugins/brainctx",
+      "description": "brainctx shared memory: MCP server and skill for Claude Code and Codex; Claude Code hooks add a nudge to save what the next session needs"
+    },
     {
       "name": "brainlink",
       "source": "./plugins/brainlink",
-      "description": "Brainlink shared memory: MCP server and skill for Claude Code and Codex; Claude Code hooks add a nudge to save what the next session needs"
+      "description": "Renamed to brainctx: install brainctx and uninstall this plugin."
     }
   ]
 }

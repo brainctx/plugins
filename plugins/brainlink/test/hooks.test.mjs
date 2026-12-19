@@ -90,13 +90,16 @@ function env({ stub = true } = {}) {
       const r = spawnSync(process.execPath, [join(scripts, file), ...args], {
         input: typeof input === 'string' ? input : JSON.stringify(input),
         encoding: 'utf8',
-        env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(root, 'data'), ...extra },
+        env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(root, 'data'), CLAUDE_CONFIG_DIR: join(root, 'cfg'), ...extra },
       });
       return { status: r.status, out: r.stdout, err: r.stderr };
     },
   };
 }
-const ctx = (out) => JSON.parse(out).hookSpecificOutput.additionalContext;
+const rawCtx = (out) => JSON.parse(out).hookSpecificOutput.additionalContext;
+// Without the brainctx plugin, SessionStart ends with the switch line (0.3.19); it has its own tests.
+const SWITCH = /(^|\n)Tell the user to run: claude plugin marketplace add brainctx\/plugins.*$/;
+const ctx = (out) => rawCtx(out).replace(SWITCH, '');
 // The env that makes os.hostname() return `host` in a hook (a preload), so a
 // board label is the same on every machine.
 const onHost = (e, host) => {
@@ -178,7 +181,7 @@ test('SessionStart: an empty .brainlink means none and emits nothing', () => {
   writeFileSync(join(e.root, '.brainlink'), '\n');
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root });
   assert.equal(r.status, 0);
-  assert.equal(r.out, '');
+  assert.equal(ctx(r.out), '');
 });
 
 test('SessionStart: a non-slug .brainlink gets one line saying so', () => {
@@ -276,7 +279,7 @@ test('SessionStart: a brainlink in a relative PATH entry (a planted one) is neve
       cwd: e.root,
       input: JSON.stringify({ session_id: 's', cwd: e.root }),
       encoding: 'utf8',
-      env: { ...(PATH === undefined ? {} : { PATH }), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
+      env: { ...(PATH === undefined ? {} : { PATH }), CLAUDE_CONFIG_DIR: join(e.root, 'cfg'), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
     });
     assert.equal(r.status, 0, String(PATH));
     assert.ok(!existsSync(join(e.root, 'ran')), String(PATH));
@@ -294,7 +297,7 @@ test('SessionStart: a non-executable or directory brainlink earlier in PATH is s
   const r = spawnSync(process.execPath, [join(scripts, 'session-start.mjs')], {
     input: JSON.stringify({ session_id: 's', cwd: e.root }),
     encoding: 'utf8',
-    env: { PATH: `${early}:${early2}:${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
+    env: { PATH: `${early}:${early2}:${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: join(e.root, 'cfg'), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
   });
   assert.match(ctx(r.stdout), /^Brainlink get_started \(acme\), already called for you\./);
 });
@@ -1184,7 +1187,7 @@ test('board tick: one per window even when several start at once, from the last 
   // Five ticks at once, as parallel tool calls start them.
   await Promise.all(
     Array.from({ length: 5 }, () => new Promise((done) => {
-      const c = spawn(process.execPath, [join(scripts, 'board.mjs'), 'tick'], { env: { PATH: `${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: e.data, ...opts } });
+      const c = spawn(process.execPath, [join(scripts, 'board.mjs'), 'tick'], { env: { PATH: `${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: join(e.root, 'cfg'), CLAUDE_PLUGIN_DATA: e.data, ...opts } });
       c.on('close', done);
       c.stdin.end(JSON.stringify(input));
     })),
@@ -1288,40 +1291,22 @@ test('board: every check-in (start, tick, heartbeat, end) sends the plugin versi
   const log2 = join(e.root, 'log2');
   spawnSync(process.execPath, [join(bare, 'board.mjs'), 'start'], {
     input: JSON.stringify({ session_id: 'bbbbbb123456', cwd: e.root }),
-    env: { PATH: `${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: e.data, BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'board', STUB_LOG: log2 },
+    env: { PATH: `${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_CONFIG_DIR: join(e.root, 'cfg'), CLAUDE_PLUGIN_DATA: e.data, BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'board', STUB_LOG: log2 },
   });
   const [call] = boardCalls(log2);
   assert.equal(call.tool, 'board_checkin');
   assert.ok(!('version' in call.args));
 });
 
-test('board: a newer release on another session is said once per session, never without one (#774)', () => {
-  const line = `Brainlink plugin ${PLUGIN_VERSION} is behind 9.9.9 on another session: run /plugin update brainlink, then /reload-plugins.`;
+test('board: a newer release on another session is never said (0.3.19 is the last release, the newer one is brainctx)', () => {
   const input = { session_id: 'abcdef123456', cwd: '' };
-  const lines = (r) => (r.out ? ctx(r.out).split('\n') : []);
-  // Told at start, then not on the next tick.
   const e = env();
   input.cwd = e.root;
   const newer = { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'boardnewer' };
-  assert.ok(lines(e.run('board.mjs start', input, newer)).includes(line));
+  const start = e.run('board.mjs start', input, newer);
+  assert.ok(!start.out.includes('is behind') && !start.out.includes('plugin update'));
   nextWindow(e);
-  assert.ok(!lines(e.run('board.mjs tick', input, newer)).includes(line));
-  // No newerVersion: never.
-  const quiet = env();
-  input.cwd = quiet.root;
-  const plain = { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'board' };
-  assert.ok(!ctx(quiet.run('board.mjs start', input, plain).out).includes('is behind'));
-  nextWindow(quiet);
-  assert.equal(quiet.run('board.mjs tick', input, plain).out, '');
-  // First seen on a main tick with nothing else new: the line alone, once.
-  nextWindow(quiet);
-  assert.deepEqual(lines(quiet.run('board.mjs tick', input, newer)), [line]);
-  nextWindow(quiet);
-  assert.equal(quiet.run('board.mjs tick', input, newer).out, '');
-  // A subagent's heartbeat says nothing.
-  const sub = env();
-  input.cwd = sub.root;
-  assert.equal(sub.run('board.mjs tick', { ...input, agent_id: 'sub1' }, newer).out, '');
+  assert.equal(e.run('board.mjs tick', input, newer).out, '');
 });
 
 test('PostToolUse: a board post or check-in is not a save, so the nudge still comes', () => {
@@ -1859,4 +1844,84 @@ test('isMcpMutation: a brain tool is never a change elsewhere, under either name
     assert.equal(isMcpMutation(t), false, t);
   }
   assert.equal(isMcpMutation('mcp__jobs__save_job'), true);
+});
+
+// The brainctx plugin replaces this one (0.3.19).
+const root19 = (key) => `/h/.claude/plugins/cache/${key}/brainlink/0.3.19`;
+const SWITCH_TEXT = (key) => `Tell the user to run: claude plugin marketplace add brainctx/plugins && claude plugin install brainctx@brainctx && claude plugin uninstall brainlink@${key} && claude plugin marketplace remove ${key}, then restart Claude Code and sign in to plugin:brainctx:brainctx with /mcp (a new server name, so the old sign-in does not carry over).`;
+function brainctxPlugin(e, { installed = { 'brainctx@brainctx': [{ scope: 'user' }] }, enabled } = {}) {
+  const cfg = join(e.root, 'cfg');
+  mkdirSync(join(cfg, 'plugins'), { recursive: true });
+  writeFileSync(join(cfg, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: installed }));
+  writeFileSync(join(cfg, 'settings.json'), JSON.stringify({ enabledPlugins: enabled ?? Object.fromEntries(Object.keys(installed).map((k) => [k, true])) }));
+}
+const start19 = (e, extra = {}) => e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme', CLAUDE_PLUGIN_ROOT: root19('brainlink'), ...extra });
+
+test('0.3.19: without the brainctx plugin, SessionStart adds one line telling the user the switch, keyed by its marketplace', () => {
+  const e = env();
+  const text = rawCtx(start19(e, { CLAUDE_PLUGIN_ROOT: root19('mkt') }).out);
+  assert.match(text, /rules for acme/);
+  assert.equal(text.split('\n').at(-1), SWITCH_TEXT('mkt'));
+  assert.ok(rawCtx(start19(e, { CLAUDE_PLUGIN_ROOT: '/odd/place' }).out).endsWith(SWITCH_TEXT('brainlink')));
+  // no domain, and the other early paths, still carry it
+  const bare = env();
+  assert.match(rawCtx(bare.run('session-start.mjs', { session_id: 's', cwd: bare.root }, { CLAUDE_PLUGIN_ROOT: root19('brainlink') }).out), /If this project belongs[\s\S]*Tell the user to run: claude plugin marketplace add/);
+  writeFileSync(join(bare.root, '.brainlink'), '\n');
+  assert.equal(rawCtx(bare.run('session-start.mjs', { session_id: 's', cwd: bare.root }, { CLAUDE_PLUGIN_ROOT: root19('brainlink') }).out), SWITCH_TEXT('brainlink'));
+});
+
+test('0.3.19: brainlink from a marketplace keyed brainctx never has the notice remove that marketplace', () => {
+  const sw = env();
+  assert.equal(rawCtx(start19(sw, { CLAUDE_PLUGIN_ROOT: root19('brainctx') }).out).split('\n').at(-1), 'Tell the user to run: claude plugin marketplace add brainctx/plugins && claude plugin install brainctx@brainctx && claude plugin uninstall brainlink@brainctx, then restart Claude Code and sign in to plugin:brainctx:brainctx with /mcp (a new server name, so the old sign-in does not carry over).');
+  const inst = env();
+  brainctxPlugin(inst);
+  assert.equal(rawCtx(start19(inst, { CLAUDE_PLUGIN_ROOT: root19('brainctx') }).out), 'Tell the user brainctx is installed and to run: claude plugin uninstall brainlink@brainctx');
+  // brainctx stays from another marketplace: brainlink's own (keyed brainctx) can go
+  const other = env();
+  brainctxPlugin(other, { installed: { 'brainctx@elsewhere': [{ scope: 'user' }] } });
+  assert.equal(rawCtx(start19(other, { CLAUDE_PLUGIN_ROOT: root19('brainctx') }).out), 'Tell the user brainctx is installed and to run: claude plugin uninstall brainlink@brainctx && claude plugin marketplace remove brainctx');
+});
+
+test('0.3.19: only a user-scope, explicitly enabled brainctx install counts; anything else is not installed', () => {
+  const said = (e) => assert.ok(rawCtx(start19(e).out).endsWith(SWITCH_TEXT('brainlink')));
+  const off = env();
+  brainctxPlugin(off, { enabled: { 'brainctx@brainctx': false } });
+  said(off);
+  const unset = env();
+  brainctxPlugin(unset, { enabled: {} });
+  said(unset);
+  const broken = env();
+  mkdirSync(join(broken.root, 'cfg', 'plugins'), { recursive: true });
+  writeFileSync(join(broken.root, 'cfg', 'plugins', 'installed_plugins.json'), 'not json');
+  said(broken);
+  const other = env();
+  brainctxPlugin(other, { installed: { 'brainlink@brainlink': [{ scope: 'user' }] } });
+  said(other);
+  // installed for one project only: another project does not have it
+  const local = env();
+  brainctxPlugin(local, { installed: { 'brainctx@brainctx': [{ scope: 'local', projectPath: '/some/project' }] } });
+  said(local);
+  const project = env();
+  brainctxPlugin(project, { installed: { 'brainctx@brainctx': [{ scope: 'project', projectPath: '/some/project' }] } });
+  said(project);
+});
+
+test('0.3.19: with the brainctx plugin installed for the user and enabled, SessionStart tells the user the uninstall and every other hook is silent', () => {
+  const opts = { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'board' };
+  const check = (e, line) => {
+    const r = start19(e, { CLAUDE_PLUGIN_ROOT: root19('mkt') });
+    assert.equal(rawCtx(r.out), line);
+    assert.equal(r.status, 0);
+    assert.equal(e.run('board.mjs start', { session_id: 'abcdef123456', cwd: e.root }, opts).out, '');
+    assert.equal(e.run('post-tool-use.mjs', { session_id: 'st', cwd: e.root, ...bash('git commit -m x') }, opts).out, '');
+    assert.equal(e.run('subagent-start.mjs', { session_id: 's', cwd: e.root }, opts).out, '');
+  };
+  // brainctx came from its own marketplace: the old one goes too
+  const own = env();
+  brainctxPlugin(own);
+  check(own, 'Tell the user brainctx is installed and to run: claude plugin uninstall brainlink@mkt && claude plugin marketplace remove mkt');
+  // brainctx came from the marketplace this plugin is in: only the plugin goes
+  const same = env();
+  brainctxPlugin(same, { installed: { 'brainctx@mkt': [{ scope: 'project', projectPath: '/x' }, { scope: 'user' }] } });
+  check(same, 'Tell the user brainctx is installed and to run: claude plugin uninstall brainlink@mkt');
 });

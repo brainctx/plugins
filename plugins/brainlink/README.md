@@ -1,5 +1,7 @@
 # Brainlink plugin for Claude Code and Codex
 
+This plugin is now called brainctx (https://github.com/brainctx/plugins). 0.3.19 is its last release: it tells the user to switch, and goes quiet once brainctx is installed for the user and enabled.
+
 Brainlink is one shared memory for your AI clients and teammates. This plugin connects Claude Code and Codex to it.
 
 | | Claude Code | Codex |
@@ -7,28 +9,27 @@ Brainlink is one shared memory for your AI clients and teammates. This plugin co
 | Brainlink MCP tools (OAuth sign-in) | yes | yes |
 | `brainlink` skill: call `get_started` first, follow workspace skills | yes | yes |
 | Hook: nudge to save after shipped work | yes | not yet (Codex plugin hooks are unverified) |
-| Hooks: rules at session start, subagent rules, tool triggers | with the `brainlink` CLI (not published yet); without it, one line asking the agent to call `get_started` | not yet |
+| Hooks: rules at session start, subagent rules, tool triggers | with the CLI (`npm install -g brainctx`, which also installs the `brainlink` command); without it, one line asking the agent to call `get_started` | not yet |
 | Hook: the domain board (which sessions work in this domain, on any machine, and the messages they leave each other) | with the `brainlink` CLI | not yet |
 | Lean `worker` subagent (shell, file, web and Brainlink tools only) | yes | no (Claude Code agent definition) |
 
-## Install
+## Renamed to brainctx
 
-Claude Code:
-
-```bash
-claude plugin marketplace add ugglr/brainlink-plugins && claude plugin install brainlink@brainlink
-```
-
-Then run `/mcp`, select `plugin:brainlink:brainlink` and sign in to Brainlink in the browser.
-
-Codex:
+This plugin was renamed: do not install it. Claude Code, switching:
 
 ```bash
-codex plugin marketplace add ugglr/brainlink-plugins && codex plugin add brainlink@brainlink
-codex mcp login brainlink
+claude plugin marketplace add brainctx/plugins && claude plugin install brainctx@brainctx && claude plugin uninstall brainlink@brainlink && claude plugin marketplace remove brainlink
 ```
 
-Updating from 0.3.16 or earlier: the server's address changed, so sign in once more (`/mcp` in Claude Code, `codex mcp login brainlink` in Codex).
+Then restart Claude Code and sign in to `plugin:brainctx:brainctx` with `/mcp` (a new server name, so the old sign-in does not carry over). If your settings list `plugin:brainlink:brainlink` in `deniedMcpServers`, move that entry to `plugin:brainctx:brainctx`.
+
+Codex, switching:
+
+```bash
+codex plugin marketplace add brainctx/plugins && codex plugin add brainctx@brainctx && codex plugin remove brainlink@brainlink && codex plugin marketplace remove brainlink && codex mcp login brainctx
+```
+
+If `~/.codex/config.toml` has an `[mcp_servers.brainlink]` table with `enabled = false`, move it to `[mcp_servers.brainctx]`. A Codex machine that does not switch keeps its cached 0.3.18 server working but never updates; Codex runs no hooks, so no notice reaches it. New machines: see [plugins/brainctx/README.md](../brainctx/README.md).
 
 Already connected to Brainlink another way (the claude.ai connector in Claude Code, the ChatGPT connector in Codex)? The plugin's server is `https://mcp.brainctx.com/mcp/oauth`. In the Claude Code terminal it takes the place of a claude.ai connector with that same URL, so sign in to it once with `/mcp`. There, a connector still on the old address (`brainlink-synapse-z5zix.ondigitalocean.app`) keeps working but shows up as a second Brainlink: on claude.ai, replace it with one on the new URL. Only removing it would also disconnect claude.ai and Claude Desktop. To keep your connector instead of the plugin's server, drop just the plugin's server and keep its hooks and skill:
 
@@ -37,7 +38,7 @@ Already connected to Brainlink another way (the claude.ai connector in Claude Co
 
 No key is stored in the plugin or your config. Tell it which domain a project belongs to with a `.brainlink` file holding the domain slug at the repo root, or `BRAINLINK_DOMAIN`. To set it, run `echo your-domain > .brainlink` in the repo root.
 
-The `brainlink` CLI is not published yet. Until it is, `SessionStart` adds one line asking the agent to call `get_started` itself, and the two hooks that read what the CLI fetched (`SubagentStart` rules, `PreToolUse` triggers) do nothing.
+The hooks use the CLI: `npm install -g brainctx`, then `brainctx login` (it also installs the `brainlink` command these hooks look for). Without it, `SessionStart` adds one line asking the agent to call `get_started` itself, and the two hooks that read what the CLI fetched (`SubagentStart` rules, `PreToolUse` triggers) do nothing.
 
 ## What it ships
 
