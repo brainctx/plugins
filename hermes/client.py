@@ -1,7 +1,25 @@
-"""One JSON-RPC tools/call to Brainlink's stateless /mcp endpoint. Stdlib only."""
+"""One JSON-RPC tools/call to brainctx's stateless /mcp endpoint. Stdlib only."""
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+def _name() -> str:
+    """What this install is called: `name:` in the plugin.yaml beside this file, which is also
+    Hermes's memory.provider value. An install made under the old name says brainlink and
+    keeps its settings and files; a new one says brainctx."""
+    try:
+        text = (Path(__file__).parent / "plugin.yaml").read_text(encoding="utf-8")
+        name = next((ln[5:].strip() for ln in text.splitlines() if ln.startswith("name:")), "")
+    except OSError:
+        name = ""
+    if name not in ("brainlink", "brainctx"):
+        raise RuntimeError(f"plugin.yaml beside the code must say 'name: brainlink' or 'name: brainctx', not {name or 'nothing'!r}")
+    return name
+
+
+NAME = _name()
+PREFIX = NAME.upper() + "_"      # BRAINLINK_ or BRAINCTX_: the setting names follow the install
 
 DEFAULT_URL = "https://mcp.brainctx.com/mcp"
 TIMEOUT_S = 5
@@ -15,12 +33,16 @@ class ReadOnly(Exception):
     """The key can read but not write (tool-level 403, code key_read_only)."""
 
 
+class BotKey(Exception):
+    """A bot key cannot write this (tool-level 403, code key_bot): skill pages, rules, facts about people."""
+
+
 class Unreachable(Exception):
     """Timeout, network failure, or a 5xx."""
 
 
 class BadReply(Exception):
-    """Brainlink answered, but with a tool error or an unusable body.
+    """brainctx answered, but with a tool error or an unusable body.
 
     `status` is the HTTP-style code inside an error body (409 slug taken, 403 not
     the owner), or 0 when there is none."""
@@ -87,6 +109,8 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOU
             raise Rejected()
         if code == "key_read_only":
             raise ReadOnly()
+        if code == "key_bot":
+            raise BotKey()
         raise BadReply(text[:200] or f"{name} failed", status if isinstance(status, int) else 0)
     if not isinstance(data, dict):
         raise BadReply(f"{name} returned no JSON object")

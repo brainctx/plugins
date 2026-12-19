@@ -45,13 +45,13 @@ _hcp = types.ModuleType("hermes_cli")
 sys.modules["hermes_cli"] = _hcp
 sys.modules["hermes_cli.config"] = _hc
 
-_root = Path(__file__).resolve().parent.parent
+_root = Path(os.environ.get("HERMES_PLUGIN") or Path(__file__).resolve().parent.parent)
 _spec = importlib.util.spec_from_file_location(
-    "brainlink_hermes", _root / "__init__.py", submodule_search_locations=[str(_root)])
+    "brainctx_hermes", _root / "__init__.py", submodule_search_locations=[str(_root)])
 bl = importlib.util.module_from_spec(_spec)
-sys.modules["brainlink_hermes"] = bl
+sys.modules["brainctx_hermes"] = bl
 _spec.loader.exec_module(bl)
-from brainlink_hermes import view  # noqa: E402
+from brainctx_hermes import view  # noqa: E402
 
 VIEW = {
     "you": {"rules": [{"content": "USER RULE"}], "rulesTotal": 1},
@@ -104,7 +104,7 @@ class ProviderTest(unittest.TestCase):
         self._env = dict(os.environ)
         os.environ.update({bl.KEY_ENV: "synapse_k", bl.DOMAIN_ENV: "t", bl.URL_ENV: self.fake.url})
         self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self._env)))
-        self.p = bl.BrainlinkProvider()
+        self.p = bl.BrainctxProvider()
 
     def test_unavailable_without_key_or_domain_names_what_is_missing(self):
         del os.environ[bl.KEY_ENV]
@@ -113,24 +113,24 @@ class ProviderTest(unittest.TestCase):
         os.environ[bl.KEY_ENV] = "k"
         del os.environ[bl.DOMAIN_ENV]
         self.assertFalse(self.p.is_available())
-        self.assertIn("the domain not set", self.p.unavailable_reason())
+        self.assertIn("the space not set", self.p.unavailable_reason())
         del os.environ[bl.KEY_ENV]
-        self.assertIn("the API key and the domain not set", self.p.unavailable_reason())
+        self.assertIn("the API key and the space not set", self.p.unavailable_reason())
         os.environ.update({bl.KEY_ENV: "k", bl.DOMAIN_ENV: "d"})
         self.assertTrue(self.p.is_available())
 
     def test_settings_are_read_through_get_secret_not_os_environ(self):
         seen = []
         old = bl.get_secret
-        bl.get_secret = lambda n, d=None: (seen.append(n), {"BRAINLINK_API_KEY": "scoped", "BRAINLINK_DOMAIN": "dom",
-                                                            "BRAINLINK_URL": self.fake.url}.get(n, d))[1]
+        bl.get_secret = lambda n, d=None: (seen.append(n), {bl.KEY_ENV: "scoped", bl.DOMAIN_ENV: "dom",
+                                                            bl.URL_ENV: self.fake.url}.get(n, d))[1]
         self.addCleanup(setattr, bl, "get_secret", old)
         os.environ.clear()
         self.assertTrue(self.p.is_available())
         self.p.initialize("s1234567")
         self.assertEqual(self.p.state, bl.State.LOADED)
         self.assertEqual(self.fake.calls[0][0], "Bearer scoped")
-        self.assertIn("BRAINLINK_URL", seen)
+        self.assertIn(bl.URL_ENV, seen)
 
     def test_json_reply_is_read_too(self):
         self.fake.sse = False
@@ -172,7 +172,7 @@ class ProviderTest(unittest.TestCase):
         self.p.initialize("s1234567")
 
     def test_unexpected_exception_is_error_with_type(self):
-        from brainlink_hermes import client
+        from brainctx_hermes import client
         old = client.get_started
         def boom(*a): raise KeyError("x")
         client.get_started = boom
@@ -216,7 +216,7 @@ class ProviderTest(unittest.TestCase):
         self.fake.body = "oops"
         self.p.initialize("s1234567")
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
-        self.assertIn("Brainlink: unreachable", self.p.system_prompt_block())
+        self.assertIn("brainctx: unreachable", self.p.system_prompt_block())
         self.assertIn("get_started", self.p.system_prompt_block())
 
     def test_unreachable_dead_port(self):
@@ -225,7 +225,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
 
     def test_unreachable_timeout(self):
-        from brainlink_hermes import client
+        from brainctx_hermes import client
         old = client.TIMEOUT_S
         client.TIMEOUT_S = 0.2
         self.addCleanup(setattr, client, "TIMEOUT_S", old)
@@ -378,7 +378,7 @@ class SetupTest(unittest.TestCase):
         from unittest import mock
         with mock.patch("getpass.getpass", return_value=key) as gp, \
                 mock.patch("builtins.input", side_effect=list(answers)) as inp:
-            bl.BrainlinkProvider().post_setup(home, cfg)
+            bl.BrainctxProvider().post_setup(home, cfg)
         return gp, inp
 
     def test_post_setup_writes_three_keys(self):
@@ -388,8 +388,8 @@ class SetupTest(unittest.TestCase):
         self.assertIs(SAVED["config"][0], cfg)
         self.assertIs(cfg["memory"]["memory_enabled"], False)
         self.assertIs(cfg["memory"]["user_profile_enabled"], False)
-        self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / "skills-brainlink"))
-        self.assertEqual(cfg["memory"]["provider"], "brainlink")
+        self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / f"skills-{bl.client.NAME}"))
+        self.assertEqual(cfg["memory"]["provider"], bl.client.NAME)
         self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_secret")
         self.assertEqual(SAVED["env"][bl.DOMAIN_ENV][0], "mydomain")
         self.assertTrue(SAVED["env"][bl.KEY_ENV][1].endswith(".env"))

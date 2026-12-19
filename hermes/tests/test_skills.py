@@ -7,8 +7,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import test_provider  # noqa: F401  (stubs agent.memory_provider and loads the package)
-from brainlink_hermes import client, skills  # noqa: E402
-from brainlink_hermes.skills import Action, Local, Mode, Record, Remote  # noqa: E402
+from brainctx_hermes import client, skills  # noqa: E402
+from brainctx_hermes.skills import Action, Local, Mode, Record, Remote  # noqa: E402
 
 
 class FakeBrain:
@@ -52,6 +52,8 @@ class FakeBrain:
                             **({"mine": True} if mine else {}), "properties": {skills.MARKER: True} if owned else {}}
 
     def tool(self, name, a):
+        if name in ("create_page", "update_page") and getattr(self, "bot_key", False):
+            return {"message": "bot key", "statusCode": 403, "code": "key_bot"}, True
         if name == "create_page" and getattr(self, "read_only", False):
             return {"message": "read-only key", "statusCode": 403, "code": "key_read_only"}, True
         if name == "list_pages" and getattr(self, "dead_key", False):
@@ -311,14 +313,50 @@ class SkillsTest(unittest.TestCase):
     def test_download_fresh_machine(self):
         self.brain.put("beta", skill_text("beta"))
         self.run_sync()
-        p = self.dir / "brainlink" / "beta" / "SKILL.md"
+        p = self.dir / client.NAME / "beta" / "SKILL.md"
         self.assertEqual(p.read_text(), skill_text("beta"))
         self.assertEqual(self.rec("beta").mode, Mode.SYNCED)
+
+    def during_get_page(self, act):
+        """Run `act` while the server answers get_page: after the listing, before the write."""
+        tool = self.brain.tool
+
+        def late(name, a):
+            if name == "get_page":
+                act()
+            return tool(name, a)
+        self.brain.tool = late
+
+    def test_an_edit_made_while_the_sync_runs_is_kept(self):
+        p = self.write("alpha", skill_text("alpha"))
+        self.run_sync()
+        self.brain.put("alpha", skill_text("alpha", body="edited on the page"))
+        self.during_get_page(lambda: p.write_text(skill_text("alpha", body="edited here")))
+        self.run_sync()
+        self.assertIn("edited here", p.read_text())
+        self.assertIn("changed in both places", self.run_sync())     # the next run settles it
+        self.assertIn("edited here", self.brain.pages["alpha"]["content"])
+
+    def test_a_file_already_where_a_download_goes_is_kept(self):
+        p = self.write("beta", skill_text("renamed"), sub=f"{client.NAME}/beta")
+        self.brain.put("beta", skill_text("beta"))
+        self.run_sync()
+        self.assertEqual(p.read_text(), skill_text("renamed"))
+
+    def test_a_page_that_changes_hands_while_the_sync_runs_is_not_written(self):
+        p = self.write("alpha", skill_text("alpha"))
+        self.run_sync()
+        self.brain.put("alpha", "a teammate's text")
+        self.brain.put("beta", "a teammate's text")
+        self.during_get_page(lambda: [self.brain.pages[s].pop("mine", None) for s in ("alpha", "beta")])
+        self.run_sync()
+        self.assertEqual(p.read_text(), skill_text("alpha"))
+        self.assertFalse((self.dir / client.NAME / "beta").exists())
 
     def test_download_skips_pages_without_the_marker(self):
         self.brain.put("shared", skill_text("shared"), owned=False)
         self.run_sync()
-        self.assertFalse((self.dir / "brainlink").exists())
+        self.assertFalse((self.dir / client.NAME).exists())
         self.assertEqual(self.brain.count("get_page"), 0)
 
     def test_teammates_marked_page_is_never_downloaded_or_adopted(self):
@@ -326,7 +364,7 @@ class SkillsTest(unittest.TestCase):
         self.write("mine-too", skill_text("mine-too"))
         self.brain.put("mine-too", "teammate body", owned=True, mine=False)
         note = self.run_sync()
-        self.assertFalse((self.dir / "brainlink" / "theirs").exists())
+        self.assertFalse((self.dir / "brainctx" / "theirs").exists())
         self.assertEqual(self.brain.pages["mine-too"]["content"], "teammate body")   # not overwritten
         self.assertEqual(self.brain.count("get_page") + self.brain.count("update_page"), 0)
         self.assertEqual(self.rec("mine-too").mode, Mode.COLLISION)
@@ -338,7 +376,7 @@ class SkillsTest(unittest.TestCase):
         self.write("alpha", skill_text("alpha"))
         self.brain.put("alpha", skill_text("alpha"))
         self.run_sync()
-        self.assertFalse((self.dir / "brainlink").exists())
+        self.assertFalse((self.dir / client.NAME).exists())
         self.assertEqual(self.brain.count("get_page") + self.brain.count("update_page"), 0)
 
     def test_adopt_same_content_records_synced_and_writes_nothing(self):
@@ -556,7 +594,7 @@ class ProviderSyncTest(unittest.TestCase):
             d.mkdir(parents=True)
             (d / "SKILL.md").write_text(skill_text("alpha"))
             brain.slow = 0.3
-            p = test_provider.bl.BrainlinkProvider()
+            p = test_provider.bl.BrainctxProvider()
             import time
             t0 = time.monotonic()
             p.initialize("sess123456", hermes_home=home, agent_context="primary")
@@ -579,11 +617,11 @@ class ProviderSyncTest(unittest.TestCase):
             d = Path(home) / skills.SKILLS_DIR / "alpha"
             d.mkdir(parents=True)
             (d / "SKILL.md").write_text(skill_text("alpha"))
-            p = test_provider.bl.BrainlinkProvider()
+            p = test_provider.bl.BrainctxProvider()
             p.initialize("sess123456", hermes_home=home, agent_context="primary")
             p._sync_thread.join(5)
             out = p.system_prompt_block()
-            self.assertIn("[Brainlink skills:", out)
+            self.assertIn("[brainctx skills:", out)
             self.assertIn("alpha", out)
             self.assertEqual(out, p.system_prompt_block())          # stable once shown
 
@@ -592,7 +630,7 @@ class ProviderSyncTest(unittest.TestCase):
             brain = self.brain_with_view()
             with tempfile.TemporaryDirectory() as home:
                 self.env(brain, home)
-                p = test_provider.bl.BrainlinkProvider()
+                p = test_provider.bl.BrainctxProvider()
                 p.initialize("sess123456", hermes_home=home, agent_context=ctx)
                 p.on_session_end([])
                 self.assertEqual([n for n, _ in brain.calls], ["get_started"], ctx)
@@ -603,7 +641,7 @@ class ProviderSyncTest(unittest.TestCase):
         brain.tool = lambda n, a: ({"message": "nope", "statusCode": 404}, True)
         with tempfile.TemporaryDirectory() as home:
             self.env(brain, home)
-            p = test_provider.bl.BrainlinkProvider()
+            p = test_provider.bl.BrainctxProvider()
             p.initialize("sess123456", hermes_home=home, agent_context="primary")
             self.assertEqual([n for n, _ in brain.calls], ["get_started"])
 

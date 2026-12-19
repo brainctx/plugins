@@ -1,4 +1,4 @@
-"""Own-skill sync: each SKILL.md under create_dir is one Brainlink skill page.
+"""Own-skill sync: each SKILL.md under create_dir is one brainctx skill page.
 
 One page per skill, slug = the skill name, body = the whole file. Never deletes on
 either side. Each skill has an explicit recorded mode (Mode); what to do next is a
@@ -21,10 +21,11 @@ from . import client
 
 MARKER = "hermesSync"          # page property that says "this page is a synced own skill"
 BUDGET_S = 10.0
-STATE_FILE = "brainlink-skills.json"
-LOCK_FILE = "brainlink-skills.lock"       # flock: state file load/save, across processes
-SYNC_LOCK_FILE = "brainlink-skills.sync.lock"   # flock, non-blocking: one sync at a time
-SKILLS_DIR = "skills-brainlink"   # under hermes_home; setup points skills.create_dir here
+# Named by the install (client.NAME): an install made under the old name keeps its files.
+STATE_FILE = f"{client.NAME}-skills.json"
+LOCK_FILE = f"{client.NAME}-skills.lock"       # flock: state file load/save, across processes
+SYNC_LOCK_FILE = f"{client.NAME}-skills.sync.lock"   # flock, non-blocking: one sync at a time
+SKILLS_DIR = f"skills-{client.NAME}"   # under hermes_home; setup points skills.create_dir here
 _SLUG_OK = re.compile(r"^[a-z0-9][a-z0-9-]{0,119}$")
 
 
@@ -95,7 +96,7 @@ def decide(local: Optional[Local], remote: Optional[Remote], rec: Optional[Recor
 
 
 def slugify(name: str) -> str:
-    """Brainlink's normalizeSlug (backend/src/memory/normalizeSlug.ts), step for step."""
+    """brainctx's normalizeSlug (backend/src/memory/normalizeSlug.ts), step for step."""
     t = unicodedata.normalize("NFKC", name).lower().strip()
     t = re.sub(r"[\s_.]+", "-", t)
     t = re.sub(r"[^a-z0-9-]", "", t)
@@ -177,7 +178,7 @@ def _scope_key(url: str, domain: str) -> str:
 
 
 def _load(path: Path, scope: str) -> dict:
-    """One (url, domain) scope: its records, pending notices, and the key a read-only refusal was seen for."""
+    """One (url, domain) scope: its records, pending notices, and the key a read-only or bot refusal was seen for."""
     raw = _read_all(path).get("scopes", {}).get(scope, {})
     try:
         recs = {s: Record(Mode(r["mode"]), r["path"], r["hash"], r["updated_at"])
@@ -215,7 +216,7 @@ def take_pending(url: str, domain: str, hermes_home: str) -> str:
             st = _load(path, scope)
             if not st["pending"]:
                 return ""
-            line = f"[Brainlink skills: {'; '.join(st['pending'])}.]"
+            line = f"[brainctx skills: {'; '.join(st['pending'])}.]"
             st["pending"] = []
             _save(path, scope, st)
         return line
@@ -241,7 +242,7 @@ class _TooOld(Exception):
 
 def sync(url: str, key: str, domain: str, agent: str, hermes_home: str,
          budget_s: float = BUDGET_S, clock=time.monotonic) -> None:
-    """Run one sync of <hermes_home>/skills-brainlink. Never raises, never deletes.
+    """Run one sync of <hermes_home>/SKILLS_DIR. Never raises, never deletes.
 
     Every notice goes to the state file's pending list; the provider shows it at the
     next prompt build or session start (take_pending). Notices about collisions,
@@ -334,11 +335,11 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
     except _OutOfTime:
         return
     except client.Rejected:
-        notes.append("sync stopped: Brainlink rejected the API key")
+        notes.append("sync stopped: the API key was rejected")
         return finish()
-    except client.ReadOnly:
-        notes.append("sync stopped: this API key is read-only, so skills are not synced")
-        st["read_only_key"] = _key_id(key)
+    except (client.ReadOnly, client.BotKey) as e:
+        notes.append(_refused_note(e))
+        st["read_only_key"] = _key_id(key)           # the one "this key cannot write skills" mark
         return finish()
     except (client.Unreachable, client.BadReply):
         return                                   # nothing to say about an outage; the next run retries
@@ -349,9 +350,14 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
         notes.append(f"skill in '{name}' was not synced: its name has no usable letters or digits")
     recs = st["skills"]
     failed, out_of_time, stopped = 0, False, False
-    for slug in sorted(set(locals_) | {s for s, r in remotes.items() if r.owned} | set(recs)):
+    plan = []
+    for slug in set(locals_) | {s for s, r in remotes.items() if r.owned} | set(recs):
         local, remote, rec = locals_.get(slug), remotes.get(slug), recs.get(slug)
-        action = decide(local, remote, rec)
+        plan.append((slug, local, remote, rec, decide(local, remote, rec)))
+    # Uploads first, downloads last: a key that cannot write (a bot key) is refused at the
+    # first upload, before anything is downloaded. With nothing to upload, nothing is refused.
+    plan.sort(key=lambda p: (p[4] in (Action.PULL, Action.DOWNLOAD), p[0]))
+    for slug, local, remote, rec, action in plan:
         if action is Action.NOOP:
             continue
         try:
@@ -360,15 +366,15 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
             out_of_time = True
             break
         except _TooOld:
-            notes.append("this Brainlink server is too old for skill sync (needs page ownership); skills are not synced")
+            notes.append("this brainctx server is too old for skill sync (needs page ownership); skills are not synced")
             stopped = True
             break
         except client.Rejected:
-            notes.append("sync stopped: Brainlink rejected the API key")
+            notes.append("sync stopped: the API key was rejected")
             stopped = True
             break
-        except client.ReadOnly:
-            notes.append("sync stopped: this API key is read-only, so skills are not synced")
+        except (client.ReadOnly, client.BotKey) as e:
+            notes.append(_refused_note(e))
             st["read_only_key"] = _key_id(key)
             stopped = True
             break
@@ -383,6 +389,12 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
     if failed:
         notes.append(f"{failed} skill{'s' if failed != 1 else ''} could not sync and will retry")
     finish()
+
+
+def _refused_note(e) -> str:
+    if isinstance(e, client.BotKey):
+        return "sync stopped: this is a bot key, which cannot write skill pages, so skills are not synced (a full API key can)"
+    return "sync stopped: this API key is read-only, so skills are not synced"
 
 
 def _not_owner(e) -> bool:
@@ -444,7 +456,12 @@ def _apply(action, slug, local, remote, rec, recs, call, agent, create_dir) -> s
     page = call("get_page", {"slugOrId": slug})
     if page.get("kind") != "skill" or not isinstance(page.get("content"), str):
         raise client.BadReply("not a skill page")
-    path = local.path if action is Action.PULL else Path(create_dir) / "brainlink" / slug / "SKILL.md"
+    path = local.path if action is Action.PULL else Path(create_dir) / client.NAME / slug / "SKILL.md"
+    # Time has passed since the listing and the scan: write only a page that is still yours, over
+    # the file the scan saw (or over none). Otherwise leave both; the next run decides again.
+    seen = local.hash if action is Action.PULL else None
+    if page.get("mine") is not True or (_hash(path.read_bytes()) if path.exists() else None) != seen:
+        return ""
     h = _write_atomic(path, page["content"])
     recs[slug] = Record(Mode.SYNCED, str(path), h, page.get("updatedAt", ""))
     return ""
