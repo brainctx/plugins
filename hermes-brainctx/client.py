@@ -4,9 +4,22 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# What this install is called: its folder, which Hermes also uses as the memory.provider value.
-# An install made under the old name keeps "brainlink" (and its state files); a new one is "brainctx".
-NAME = "brainlink" if Path(__file__).resolve().parent.name == "brainlink" else "brainctx"
+def _name() -> str:
+    """What this install is called: `name:` in the plugin.yaml beside this file, which is also
+    Hermes's memory.provider value. An install made under the old name says brainlink and
+    keeps its settings and files; a new one says brainctx."""
+    try:
+        text = (Path(__file__).parent / "plugin.yaml").read_text(encoding="utf-8")
+        name = next((ln[5:].strip() for ln in text.splitlines() if ln.startswith("name:")), "")
+    except OSError:
+        name = ""
+    if name not in ("brainlink", "brainctx"):
+        raise RuntimeError(f"plugin.yaml beside the code must say 'name: brainlink' or 'name: brainctx', not {name or 'nothing'!r}")
+    return name
+
+
+NAME = _name()
+PREFIX = NAME.upper() + "_"      # BRAINLINK_ or BRAINCTX_: the setting names follow the install
 
 DEFAULT_URL = "https://mcp.brainctx.com/mcp"
 TIMEOUT_S = 5

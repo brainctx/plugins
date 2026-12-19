@@ -122,15 +122,15 @@ class ProviderTest(unittest.TestCase):
     def test_settings_are_read_through_get_secret_not_os_environ(self):
         seen = []
         old = bl.get_secret
-        bl.get_secret = lambda n, d=None: (seen.append(n), {"BRAINCTX_API_KEY": "scoped", "BRAINCTX_DOMAIN": "dom",
-                                                            "BRAINCTX_URL": self.fake.url}.get(n, d))[1]
+        bl.get_secret = lambda n, d=None: (seen.append(n), {bl.KEY_ENV: "scoped", bl.DOMAIN_ENV: "dom",
+                                                            bl.URL_ENV: self.fake.url}.get(n, d))[1]
         self.addCleanup(setattr, bl, "get_secret", old)
         os.environ.clear()
         self.assertTrue(self.p.is_available())
         self.p.initialize("s1234567")
         self.assertEqual(self.p.state, bl.State.LOADED)
         self.assertEqual(self.fake.calls[0][0], "Bearer scoped")
-        self.assertIn("BRAINCTX_URL", seen)
+        self.assertIn(bl.URL_ENV, seen)
 
     def test_json_reply_is_read_too(self):
         self.fake.sse = False

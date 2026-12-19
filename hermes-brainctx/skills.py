@@ -350,9 +350,14 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
         notes.append(f"skill in '{name}' was not synced: its name has no usable letters or digits")
     recs = st["skills"]
     failed, out_of_time, stopped = 0, False, False
-    for slug in sorted(set(locals_) | {s for s, r in remotes.items() if r.owned} | set(recs)):
+    plan = []
+    for slug in set(locals_) | {s for s, r in remotes.items() if r.owned} | set(recs):
         local, remote, rec = locals_.get(slug), remotes.get(slug), recs.get(slug)
-        action = decide(local, remote, rec)
+        plan.append((slug, local, remote, rec, decide(local, remote, rec)))
+    # Uploads first, downloads last: a key that cannot write (a bot key) is refused at the
+    # first upload, before anything is downloaded. With nothing to upload, nothing is refused.
+    plan.sort(key=lambda p: (p[4] in (Action.PULL, Action.DOWNLOAD), p[0]))
+    for slug, local, remote, rec, action in plan:
         if action is Action.NOOP:
             continue
         try:

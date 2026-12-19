@@ -16,7 +16,7 @@ from . import client, skills, view
 
 log = logging.getLogger(__name__)
 
-KEY_ENV, DOMAIN_ENV, URL_ENV = "BRAINCTX_API_KEY", "BRAINCTX_DOMAIN", "BRAINCTX_URL"
+KEY_ENV, DOMAIN_ENV, URL_ENV = (client.PREFIX + s for s in ("API_KEY", "DOMAIN", "URL"))
 
 
 class State(Enum):
@@ -34,12 +34,8 @@ class Block(NamedTuple):
 
 def _secret(name: str) -> str:
     """A setting as this profile holds it. Never os.environ directly: on a multiplexed
-    gateway or a routed cron run that holds another profile's values. The old BRAINLINK_
-    name answers when the BRAINCTX_ one is not set, so an install made under it keeps working."""
-    for n in (name, name.replace("BRAINCTX_", "BRAINLINK_", 1)):
-        if v := (get_secret(n) or "").strip():
-            return v
-    return ""
+    gateway or a routed cron run that holds another profile's values."""
+    return (get_secret(name) or "").strip()
 
 
 def _notice(state: State, domain: str, agent: str, detail: str = "") -> str:
