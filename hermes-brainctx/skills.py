@@ -457,6 +457,11 @@ def _apply(action, slug, local, remote, rec, recs, call, agent, create_dir) -> s
     if page.get("kind") != "skill" or not isinstance(page.get("content"), str):
         raise client.BadReply("not a skill page")
     path = local.path if action is Action.PULL else Path(create_dir) / client.NAME / slug / "SKILL.md"
+    # Time has passed since the listing and the scan: write only a page that is still yours, over
+    # the file the scan saw (or over none). Otherwise leave both; the next run decides again.
+    seen = local.hash if action is Action.PULL else None
+    if page.get("mine") is not True or (_hash(path.read_bytes()) if path.exists() else None) != seen:
+        return ""
     h = _write_atomic(path, page["content"])
     recs[slug] = Record(Mode.SYNCED, str(path), h, page.get("updatedAt", ""))
     return ""

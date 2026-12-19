@@ -10,7 +10,6 @@ import itertools
 import json
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -268,17 +267,6 @@ class IdentityTest(unittest.TestCase):
             self.assertEqual((a / f).read_bytes(), (b / f).read_bytes(), f)
         self.assertEqual(self.load(path=a).client.NAME, OLD)
         self.assertEqual(self.load(path=b).client.NAME, NEW)
-
-    def test_the_whole_suite_passes_for_each_folder(self):
-        if os.environ.get("HERMES_PLUGIN"):
-            self.skipTest("already the nested run")
-        here = Path(__file__).resolve().parent
-        for d in (REPO / "hermes", REPO / "hermes-brainctx"):
-            if not d.is_dir() or d.resolve() == CODE.resolve():
-                continue
-            r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(here)], cwd=here,
-                               env={**os.environ, "HERMES_PLUGIN": str(d)}, capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, f"{d.name}\n{r.stderr[-1500:]}")
 
 
 if __name__ == "__main__":

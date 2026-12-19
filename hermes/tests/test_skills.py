@@ -317,6 +317,42 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(p.read_text(), skill_text("beta"))
         self.assertEqual(self.rec("beta").mode, Mode.SYNCED)
 
+    def during_get_page(self, act):
+        """Run `act` while the server answers get_page: after the listing, before the write."""
+        tool = self.brain.tool
+
+        def late(name, a):
+            if name == "get_page":
+                act()
+            return tool(name, a)
+        self.brain.tool = late
+
+    def test_an_edit_made_while_the_sync_runs_is_kept(self):
+        p = self.write("alpha", skill_text("alpha"))
+        self.run_sync()
+        self.brain.put("alpha", skill_text("alpha", body="edited on the page"))
+        self.during_get_page(lambda: p.write_text(skill_text("alpha", body="edited here")))
+        self.run_sync()
+        self.assertIn("edited here", p.read_text())
+        self.assertIn("changed in both places", self.run_sync())     # the next run settles it
+        self.assertIn("edited here", self.brain.pages["alpha"]["content"])
+
+    def test_a_file_already_where_a_download_goes_is_kept(self):
+        p = self.write("beta", skill_text("renamed"), sub=f"{client.NAME}/beta")
+        self.brain.put("beta", skill_text("beta"))
+        self.run_sync()
+        self.assertEqual(p.read_text(), skill_text("renamed"))
+
+    def test_a_page_that_changes_hands_while_the_sync_runs_is_not_written(self):
+        p = self.write("alpha", skill_text("alpha"))
+        self.run_sync()
+        self.brain.put("alpha", "a teammate's text")
+        self.brain.put("beta", "a teammate's text")
+        self.during_get_page(lambda: [self.brain.pages[s].pop("mine", None) for s in ("alpha", "beta")])
+        self.run_sync()
+        self.assertEqual(p.read_text(), skill_text("alpha"))
+        self.assertFalse((self.dir / client.NAME / "beta").exists())
+
     def test_download_skips_pages_without_the_marker(self):
         self.brain.put("shared", skill_text("shared"), owned=False)
         self.run_sync()
