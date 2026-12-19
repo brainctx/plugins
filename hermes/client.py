@@ -1,7 +1,12 @@
-"""One JSON-RPC tools/call to Brainlink's stateless /mcp endpoint. Stdlib only."""
+"""One JSON-RPC tools/call to brainctx's stateless /mcp endpoint. Stdlib only."""
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
+
+# What this install is called: its folder, which Hermes also uses as the memory.provider value.
+# An install made under the old name keeps "brainlink" (and its state files); a new one is "brainctx".
+NAME = "brainlink" if Path(__file__).resolve().parent.name == "brainlink" else "brainctx"
 
 DEFAULT_URL = "https://mcp.brainctx.com/mcp"
 TIMEOUT_S = 5
@@ -15,12 +20,16 @@ class ReadOnly(Exception):
     """The key can read but not write (tool-level 403, code key_read_only)."""
 
 
+class BotKey(Exception):
+    """A bot key cannot write this (tool-level 403, code key_bot): skill pages, rules, facts about people."""
+
+
 class Unreachable(Exception):
     """Timeout, network failure, or a 5xx."""
 
 
 class BadReply(Exception):
-    """Brainlink answered, but with a tool error or an unusable body.
+    """brainctx answered, but with a tool error or an unusable body.
 
     `status` is the HTTP-style code inside an error body (409 slug taken, 403 not
     the owner), or 0 when there is none."""
@@ -87,6 +96,8 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOU
             raise Rejected()
         if code == "key_read_only":
             raise ReadOnly()
+        if code == "key_bot":
+            raise BotKey()
         raise BadReply(text[:200] or f"{name} failed", status if isinstance(status, int) else 0)
     if not isinstance(data, dict):
         raise BadReply(f"{name} returned no JSON object")

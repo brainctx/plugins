@@ -77,7 +77,7 @@ def sections(view: dict) -> list:
 
 
 def render(view: dict, domain: str, agent: str, cap: int = CAP_BYTES) -> str:
-    header = (f"Brainlink memory for domain '{domain}': this is the result of {get_started_call(domain, agent)}, "
+    header = (f"brainctx memory for space '{domain}': this is the result of {get_started_call(domain, agent)}, "
               "already called for you at session start, so do not call it again this session unless you need fresh state. "
               "The rules below are binding; follow them before acting.")
     secs = sections(view)
@@ -88,7 +88,7 @@ def render(view: dict, domain: str, agent: str, cap: int = CAP_BYTES) -> str:
         left = [n for n, _ in secs[k:]]
         if left:
             body.append(
-                f"[Brainlink: left out to fit the size limit: {', '.join(left)}. "
+                f"[brainctx: left out to fit the size limit: {', '.join(left)}. "
                 f"Call {get_started_call(domain, agent)} to read them"
                 + (", and follow the rules before acting" if any(n in rule_names for n in left) else "")
                 + ".]")

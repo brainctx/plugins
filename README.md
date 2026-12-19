@@ -20,4 +20,12 @@ What the plugin does and how to sign in: [plugins/brainctx/README.md](plugins/br
 
 The commands for Claude Code and Codex are in [plugins/brainctx/README.md](plugins/brainctx/README.md#switching-from-the-brainlink-plugin).
 
+## Hermes Agent
+
+```bash
+hermes plugins install brainctx/plugins/hermes-brainctx && hermes memory setup brainctx
+```
+
+Get a key at https://brainctx.com/setup, tab "Bots and servers". Details, and what a bot key can and cannot do: [hermes-brainctx/README.md](hermes-brainctx/README.md). Installed under the old name `brainlink`? Nothing to do, `hermes plugins update brainlink` keeps working (`hermes/` is the same code under that name).
+
 License: MIT.
