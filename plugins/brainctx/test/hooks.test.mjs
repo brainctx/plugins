@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { join, dirname } from 'node:path';
+import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL } from '../scripts/lib.mjs';
 
@@ -322,6 +322,16 @@ test('Windows: SessionStart runs the script beside the npm launcher, without a s
   const { e, extra } = windowsEnv();
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, extra);
   assert.equal(r.status, 0, r.err);
+  assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
+});
+
+test('Windows: a launcher without npm\'s script beside it is passed over for one that has it', () => {
+  const { e, extra } = windowsEnv();
+  const early = join(e.root, 'early');
+  mkdirSync(early);
+  writeFileSync(join(early, 'brainctx'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(early, 'brainctx'), 0o755);
+  const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { ...extra, PATH: [early, extra.PATH].join(delimiter) });
   assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
 });
 

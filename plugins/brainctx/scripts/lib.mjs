@@ -28,12 +28,22 @@ export function readInput() {
 const SAFE_DIRS = (process.env.PATH || '').split(delimiter).filter(isAbsolute);
 
 const CLI_NAMES = ['brainctx', 'brainlink'];
+
+// On Windows npm's launcher is a .cmd, which only a shell can start, and a
+// shell would act on the text passed here. Node runs the script the launcher
+// starts, which npm puts in node_modules beside it. A launcher without that
+// script (pnpm, Volta) is passed over.
+const WINDOWS = process.platform === 'win32';
+const scriptOf = (cli) => join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js');
+const command = (cli) => (WINDOWS ? { file: process.execPath, first: [scriptOf(cli)] } : { file: cli, first: [] });
+
 function cliPath() {
   for (const name of CLI_NAMES) {
     for (const dir of SAFE_DIRS) {
       const p = join(dir, name);
       try {
         if (!statSync(p).isFile()) continue;
+        if (WINDOWS && !existsSync(scriptOf(p))) continue;
         accessSync(p, constants.X_OK);
         return p;
       } catch {
@@ -43,14 +53,6 @@ function cliPath() {
   }
   return null;
 }
-
-// On Windows npm's launcher is a .cmd, which only a shell can start, and a
-// shell would act on the text passed here. Node runs the script the launcher
-// starts, which npm puts in node_modules beside it.
-const command = (cli) =>
-  process.platform === 'win32'
-    ? { file: process.execPath, first: [join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js')] }
-    : { file: cli, first: [] };
 
 // The name of the CLI found on PATH, for text that tells the agent a command to run.
 export const cliName = () => basename(cliPath() || CLI_NAMES[0]);
