@@ -13,6 +13,16 @@ jobs:
           node-version: 22
       - run: node --test test/hooks.test.mjs
         working-directory: plugins/${{ matrix.plugin }}
+  # How the hooks find and start the command differs on Windows; the rest of the tests is written for POSIX paths.
+  hooks-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test --test-name-pattern="^Windows:" test/hooks.test.mjs
+        working-directory: plugins/brainctx
   hermes:
     runs-on: ubuntu-latest
     steps:

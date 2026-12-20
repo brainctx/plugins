@@ -1,7 +1,7 @@
 {
   "name": "brainctx",
   "displayName": "brainctx",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "brainctx shared memory: the MCP server and skill for Claude Code and Codex, plus Claude Code hooks that nudge you to save what the next session needs (and load your rules at session start with the brainctx CLI).",
   "author": { "name": "brainctx" },
   "homepage": "https://github.com/brainctx/plugins",

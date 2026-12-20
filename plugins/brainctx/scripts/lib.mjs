@@ -44,6 +44,14 @@ function cliPath() {
   return null;
 }
 
+// On Windows npm's launcher is a .cmd, which only a shell can start, and a
+// shell would act on the text passed here. Node runs the script the launcher
+// starts, which npm puts in node_modules beside it.
+const command = (cli) =>
+  process.platform === 'win32'
+    ? { file: process.execPath, first: [join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js')] }
+    : { file: cli, first: [] };
+
 // The name of the CLI found on PATH, for text that tells the agent a command to run.
 export const cliName = () => basename(cliPath() || CLI_NAMES[0]);
 
@@ -84,7 +92,9 @@ export function runBrainlink(args, timeoutMs) {
   try {
     const cli = cliPath();
     if (!cli) return NO_RESULT;
-    const r = spawnSync(cli, args, {
+    const { file, first } = command(cli);
+    const r = spawnSync(file, [...first, ...args], {
+      windowsHide: true,
       env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) },
       encoding: 'utf8',
       timeout: Math.min(timeoutMs, Number(process.env.BRAINCTX_HOOK_TIMEOUT_MS || process.env.BRAINLINK_HOOK_TIMEOUT_MS) || Infinity),
@@ -108,7 +118,8 @@ export function startBrainlink(args) {
   try {
     const cli = cliPath();
     if (!cli) return;
-    const child = spawn(cli, args, { env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) }, detached: true, stdio: 'ignore' });
+    const { file, first } = command(cli);
+    const child = spawn(file, [...first, ...args], { windowsHide: true, env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) }, detached: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
   } catch {
