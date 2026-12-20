@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { delimiter, join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL } from '../scripts/lib.mjs';
 
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
@@ -300,6 +300,55 @@ test('SessionStart: a non-executable or directory brainlink earlier in PATH is s
     env: { PATH: `${early}:${early2}:${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
   });
   assert.match(ctx(r.stdout), /^brainctx get_started \(acme\), already called for you\./);
+});
+
+// As npm leaves it on Windows: launchers node cannot start, and the script they start beside them.
+function windowsEnv() {
+  const e = env({ stub: false });
+  const bin = join(e.root, 'bin');
+  const dist = join(bin, 'node_modules', 'brainctx', 'dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(bin, 'brainctx'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(bin, 'brainctx'), 0o755);
+  writeFileSync(join(bin, 'brainctx.cmd'), '@exit /b 1\r\n');
+  writeFileSync(join(dist, 'package.json'), '{"type":"commonjs"}');
+  writeFileSync(join(dist, 'index.js'), STUB(process.execPath));
+  const pre = join(e.root, 'windows.mjs');
+  writeFileSync(pre, "Object.defineProperty(process, 'platform', { value: 'win32' });");
+  return { e, dist, extra: { PATH: bin, NODE_OPTIONS: `--import ${pathToFileURL(pre)}`, BRAINLINK_DOMAIN: 'acme' } };
+}
+
+test('Windows: SessionStart runs the script beside the npm launcher, without a shell', () => {
+  const { e, extra } = windowsEnv();
+  const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, extra);
+  assert.equal(r.status, 0, r.err);
+  assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
+});
+
+test('Windows: a launcher without npm\'s script beside it is passed over for one that has it', () => {
+  const { e, extra } = windowsEnv();
+  const early = join(e.root, 'early');
+  mkdirSync(early);
+  writeFileSync(join(early, 'brainctx'), '#!/bin/sh\nexit 1\n');
+  chmodSync(join(early, 'brainctx'), 0o755);
+  const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { ...extra, PATH: [early, extra.PATH].join(delimiter) });
+  assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
+});
+
+test('Windows: text a shell would act on reaches the CLI as it is, also when nothing waits for it', async () => {
+  const { e, dist, extra } = windowsEnv();
+  const log = join(e.root, 'args.json');
+  writeFileSync(join(dist, 'index.js'), `require('fs').writeFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)));`);
+  const args = ['search', 'a & b | "c" %PATH% $(d) `e` ^f'];
+  for (const call of ['runBrainlink(args, 5000)', 'startBrainlink(args)']) {
+    const code = `import * as lib from ${JSON.stringify(String(pathToFileURL(join(scripts, 'lib.mjs'))))}; const args = ${JSON.stringify(args)}; lib.${call};`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: extra });
+    assert.equal(r.status, 0, r.stderr);
+    for (let i = 0; i < 100 && !existsSync(log); i++) await delay(50);
+    await delay(100);
+    assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), args, call);
+    rmSync(log);
+  }
 });
 
 test('every hook fails open: missing CLI or CLI failure leaves one get_started line; garbage stdin nothing', () => {

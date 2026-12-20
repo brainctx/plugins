@@ -28,12 +28,22 @@ export function readInput() {
 const SAFE_DIRS = (process.env.PATH || '').split(delimiter).filter(isAbsolute);
 
 const CLI_NAMES = ['brainctx', 'brainlink'];
+
+// On Windows npm's launcher is a .cmd, which only a shell can start, and a
+// shell would act on the text passed here. Node runs the script the launcher
+// starts, which npm puts in node_modules beside it. A launcher without that
+// script (pnpm, Volta) is passed over.
+const WINDOWS = process.platform === 'win32';
+const scriptOf = (cli) => join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js');
+const command = (cli) => (WINDOWS ? { file: process.execPath, first: [scriptOf(cli)] } : { file: cli, first: [] });
+
 function cliPath() {
   for (const name of CLI_NAMES) {
     for (const dir of SAFE_DIRS) {
       const p = join(dir, name);
       try {
         if (!statSync(p).isFile()) continue;
+        if (WINDOWS && !existsSync(scriptOf(p))) continue;
         accessSync(p, constants.X_OK);
         return p;
       } catch {
@@ -84,7 +94,9 @@ export function runBrainlink(args, timeoutMs) {
   try {
     const cli = cliPath();
     if (!cli) return NO_RESULT;
-    const r = spawnSync(cli, args, {
+    const { file, first } = command(cli);
+    const r = spawnSync(file, [...first, ...args], {
+      windowsHide: true,
       env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) },
       encoding: 'utf8',
       timeout: Math.min(timeoutMs, Number(process.env.BRAINCTX_HOOK_TIMEOUT_MS || process.env.BRAINLINK_HOOK_TIMEOUT_MS) || Infinity),
@@ -108,7 +120,8 @@ export function startBrainlink(args) {
   try {
     const cli = cliPath();
     if (!cli) return;
-    const child = spawn(cli, args, { env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) }, detached: true, stdio: 'ignore' });
+    const { file, first } = command(cli);
+    const child = spawn(file, [...first, ...args], { windowsHide: true, env: { ...process.env, PATH: SAFE_DIRS.join(delimiter) }, detached: true, stdio: 'ignore' });
     child.on('error', () => {});
     child.unref();
   } catch {
