@@ -2021,3 +2021,48 @@ test('Codex: the newer-release line names the Codex commands', () => {
   assert.match(text, /is behind 9\.9\.9 on another session: run codex plugin marketplace upgrade brainctx, then trust the hooks again with \/hooks in a new session\./);
   assert.doesNotMatch(text, /\/plugin update/);
 });
+
+// Codex runs PostToolUse after a failed command too, and passes only its output.
+test('Codex: a failed command or MCP call neither nudges nor starts a quiet time, so the next success nudges', () => {
+  const bash = (command, tool_response) => ({ tool_name: 'Bash', tool_input: { command }, tool_response });
+  const failed = [
+    bash('git push', 'To github.com:a/b.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs'),
+    bash('git commit -m x', 'On branch main\nnothing to commit, working tree clean'),
+    bash('git commit -m x', 'fatal: not a git repository'),
+    bash('brainctx save \'{}\'', '{"message":"Unauthorized","statusCode":401}'),
+    bash('brainctx save \'{}\'', 'Error: fetch failed'),
+    bash('brainctx save \'{}\'', 'https://mcp.brainctx.com rejected the API key (revoked or wrong server). Ask the user to run `brainctx login` (it opens a browser).'),
+    bash('brainctx save \'{}\'', 'profile "me" has no API key for https://mcp.brainctx.com. Run brainctx login.'),
+    { tool_name: 'mcp__github__create_issue', tool_input: {}, tool_response: { content: [], isError: true } },
+    { tool_name: 'mcp__brainctx__save', tool_input: {}, tool_response: { content: [], isError: true } },
+  ];
+  for (const f of failed) {
+    const e = env();
+    const run = (more) => e.run('post-tool-use.mjs', codexInput(e, CODEX_IDS[0], 'PostToolUse', more), CODEX).out;
+    assert.equal(run(f), '', f.tool_input.command ?? f.tool_name);
+    assert.match(ctx(run(bash('git push', 'To github.com:a/b.git\n   1a2b3c4..5d6e7f8  main -> main'))), /that shipped work/);
+  }
+  // Claude Code sends PostToolUse for successes only: its output is not read.
+  const c = env();
+  const claude = { session_id: 's1', cwd: c.root, ...bash('git push', { stdout: 'error: in a commit title' }) };
+  assert.match(ctx(c.run('post-tool-use.mjs', claude, { BRAINCTX_DOMAIN: 'acme' }).out), /that shipped work/);
+});
+
+test('Codex: SessionStart fetches no error fixes, which only a Claude Code hook shows, and still caches the triggers', () => {
+  const e = env();
+  const log = join(e.root, 'log');
+  e.run('session-start.mjs', codexInput(e, CODEX_IDS[0], 'SessionStart', { source: 'startup' }), { ...CODEX, STUB_LOG: log });
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /error-fix/);
+  assert.ok(!existsSync(join(e.data, `errorfix-${CODEX_IDS[0]}.json`)));
+  assert.ok(existsSync(cacheFile(e, CODEX_IDS[0])));
+});
+
+test('Codex: triggers for Edit, Write and Agent cover its own names for those tools', () => {
+  const e = env();
+  mkdirSync(e.data, { recursive: true });
+  writeFileSync(cacheFile(e, CODEX_IDS[0]), JSON.stringify({ 'when-edit': ['- e: edit'], 'when-write': ['- w: write'], 'when-agent': ['- a: agent'], 'when-bash': ['- b: bash'] }));
+  const lines = (tool_name) => ctx(e.run('pre-tool-use.mjs', codexInput(e, CODEX_IDS[0], 'PreToolUse', { tool_name, tool_input: {} }), CODEX).out).split('\n').slice(1);
+  assert.deepEqual(lines('apply_patch'), ['- e: edit', '- w: write']);
+  assert.deepEqual(lines('spawn_agent'), ['- a: agent']);
+  assert.deepEqual(lines('Bash'), ['- b: bash']);
+});

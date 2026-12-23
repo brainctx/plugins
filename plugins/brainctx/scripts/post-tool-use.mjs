@@ -13,7 +13,7 @@
 // none and record nothing. No network call.
 import { writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, domainState, emit, isWork, isBrainlinkWrite, isMcpMutation, failOpen, CAP_BYTES } from './lib.mjs';
+import { readInput, domainState, emit, isWork, isBrainlinkWrite, isMcpMutation, failedInCodex, failOpen, CAP_BYTES } from './lib.mjs';
 
 const QUIET_MS = 30 * 60_000;
 const WROTE_MS = 15 * 60_000;
@@ -30,7 +30,7 @@ failOpen(() => {
   const input = readInput();
   const dataDir = process.env.CLAUDE_PLUGIN_DATA;
   const { session_id: sid, tool_name: tool = '' } = input;
-  if (!dataDir || !sid || !/^[\w-]+$/.test(sid) || input.agent_id) return;
+  if (!dataDir || !sid || !/^[\w-]+$/.test(sid) || input.agent_id || failedInCodex(input.tool_response)) return;
   const domain = domainState(input.cwd).domain;
   if (!domain) return;
   const cmd = typeof input.tool_input?.command === 'string' ? input.tool_input.command : '';

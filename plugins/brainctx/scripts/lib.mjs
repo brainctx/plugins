@@ -428,6 +428,13 @@ const WORK_CMD = new RegExp(
 
 export const isWork = (cmd) => WORK_CMD.test(cmd);
 
+// Codex runs PostToolUse after a failed call too. For a command it passes only
+// the output, no exit code, so a failure is read from what git, gh and the CLI
+// print; one that prints none of these passes for a success. An MCP result says it.
+const FAILED_OUTPUT = /^\s*(?:fatal|error|remote: error):|^\s*! \[|^nothing to commit|^no changes added to commit|rejected the API key|has no (?:API )?key for|"status(?:Code)?":\s*[45]\d\d\b/im;
+export const failedInCodex = (response) =>
+  inCodex() && (typeof response === 'string' ? FAILED_OUTPUT.test(response) : response?.isError === true);
+
 // A write to brainctx itself: an MCP tool (any prefix containing `brainlink` or `brainctx`)
 // whose last name segment is a write, or the CLI with a write tool name in
 // command position. Known limit, as with WORK_CMD: an echo "...; brainlink save x"
