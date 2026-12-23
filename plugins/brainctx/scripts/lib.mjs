@@ -431,7 +431,7 @@ export const isWork = (cmd) => WORK_CMD.test(cmd);
 // Codex runs PostToolUse after a failed call too. For a command it passes only
 // the output, no exit code, so a failure is read from what git, gh and the CLI
 // print; one that prints none of these passes for a success. An MCP result says it.
-const FAILED_OUTPUT = /^\s*(?:fatal|error|remote: error):|^\s*! \[|^nothing to commit|^no changes added to commit|rejected the API key|has no (?:API )?key for|"status(?:Code)?":\s*[45]\d\d\b/im;
+const FAILED_OUTPUT = /^\s*(?:fatal|error|remote: error):|^\s*! \[|^nothing to commit|^no changes added to commit|^CONFLICT \(|^Automatic merge failed|^X |^GraphQL:|^pull request create failed|command not found|^\S*sh: .*: not found$|rejected the API key|has no (?:API )?key for|"status(?:Code)?":\s*[45]\d\d\b/im;
 export const failedInCodex = (response) =>
   inCodex() && (typeof response === 'string' ? FAILED_OUTPUT.test(response) : response?.isError === true);
 
