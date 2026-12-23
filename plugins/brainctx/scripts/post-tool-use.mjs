@@ -47,7 +47,7 @@ failOpen(() => {
   }
   const what = isWork(cmd)
     ? 'that shipped work'
-    : tool === 'AskUserQuestion'
+    : tool === 'AskUserQuestion' || tool === 'request_user_input' // Claude Code's, Codex's
       ? 'the user just answered a question'
       : isMcpMutation(tool)
         ? `that changed something outside this session (${tool})`

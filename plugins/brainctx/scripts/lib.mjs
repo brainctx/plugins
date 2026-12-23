@@ -1,6 +1,6 @@
 // Shared helpers for the brainctx hooks. Every hook fails open: any error
-// means exit 0 with no output, so a broken hook never blocks Claude Code, and
-// no hook blocks on purpose either.
+// means exit 0 with no output, so a broken hook never blocks Claude Code or
+// Codex, and no hook blocks on purpose either.
 // The `brainctx` CLI holds its own login; nothing secret is read or printed here.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync, accessSync, realpathSync, constants } from 'node:fs';
@@ -8,7 +8,11 @@ import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { homedir, hostname } from 'node:os';
 
 export const CAP_BYTES = 1024; // injected tool-trigger memories
-export const SESSION_CAP_BYTES = 9500; // get_started; the docs cap a hook string at 10,000 chars
+// get_started. Claude Code caps a hook string at 10,000 chars, Codex at 2,500 tokens of 4 bytes.
+export const SESSION_CAP_BYTES = 9500;
+
+// Codex runs these same hooks and sets PLUGIN_ROOT beside CLAUDE_PLUGIN_ROOT; Claude Code does not.
+export const inCodex = () => Boolean(process.env.PLUGIN_ROOT);
 
 export function readInput() {
   try {
@@ -547,8 +551,10 @@ const LABEL_MAX = 80;
 // A stored board label, kept only while it fits.
 export const keptLabel = (s) => (typeof s === 'string' && s.length <= LABEL_MAX ? s : undefined);
 // A new session's board label: host/first 8 of the session id, the host cut
-// so the label fits.
-export const boardLabel = (sid) => `${boardHost().slice(0, LABEL_MAX - 9)}/${sid.slice(0, 8)}`;
+// so the label fits. A UUIDv7 (Codex) starts with the time, the same 8 for
+// every session of about a minute, so there it is the last 8, which are random.
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-/i;
+export const boardLabel = (sid) => `${boardHost().slice(0, LABEL_MAX - 9)}/${UUID_V7.test(sid) ? sid.slice(-8) : sid.slice(0, 8)}`;
 // The label SessionStart passes as get_started's `agent` (#834): the one
 // board.mjs stored at this session's first start, kept after that (the
 // hostname drifts between networks, and the harness keeps its session id
