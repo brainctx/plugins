@@ -5,7 +5,7 @@
 // Claude Code's local prompt history.
 import { mkdirSync, writeFileSync, chmodSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, runBrainlink, NO_RESULT, emit, fitView, cliName, capBytes, cutBytes, domainState, parseItems, hitLine, failOpen, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
+import { readInput, runBrainlink, NO_RESULT, emit, fitView, cliName, capBytes, cutBytes, domainState, parseItems, hitLine, failOpen, inCodex, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
 import { lastAsks } from './last-asks.mjs';
 const deadline = Date.now() + 15000; // one budget for the whole script, under the 20 s hook timeout
 // Each call gets min(its own limit, what is left); no output once the budget is gone.
@@ -59,7 +59,8 @@ function cacheSession(sessionId, domain, started) {
   rmSync(rulesFile, { force: true });
   const rules = rulesOnly(started, domain);
   if (rules) writeFileSync(rulesFile, rules, { mode: 0o600 });
-  cacheErrorFixes(join(dataDir, `errorfix-${sessionId}.json`));
+  // Codex has no PostToolUseFailure to show them.
+  if (!inCodex()) cacheErrorFixes(join(dataDir, `errorfix-${sessionId}.json`));
   // The trigger tags alone, as the server stores them (`when:Bash` is `when-bash`).
   const tagItems = parseItems(call(['list_tags', '--domain', domain, '--prefix', 'when-', '--limit', '500'], 3000) ?? '');
   const whens = [...new Set(tagItems.map((t) => t.tag).filter((t) => typeof t === 'string' && /^when-[a-z0-9-]+$/.test(t)))].slice(0, 20);

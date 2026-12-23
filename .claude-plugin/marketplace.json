@@ -6,7 +6,7 @@
     {
       "name": "brainctx",
       "source": "./plugins/brainctx",
-      "description": "brainctx shared memory: MCP server and skill for Claude Code and Codex; Claude Code hooks add a nudge to save what the next session needs"
+      "description": "brainctx shared memory: MCP server, skill and hooks for Claude Code and Codex; the hooks load your rules and add a nudge to save what the next session needs"
     },
     {
       "name": "brainlink",

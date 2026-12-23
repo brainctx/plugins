@@ -18,7 +18,7 @@
 // reply that names a newer one run by another live session of this user
 // (`you.newerVersion`) adds one line saying so, once per session.
 // Nothing is shown when nothing is new, so a quiet board costs no context.
-// The session label is host/first 8 of the session id, the host cut to fit
+// The session label is host/8 of the session id (boardLabel), the host cut to fit
 // get_started's 80-character `agent`, stored at the first start and kept
 // after that: two machines on one login are two sessions. SessionStart passes
 // it to get_started as `agent`, and the start line asks the agent to pass it
@@ -35,7 +35,7 @@
 // cannot pass for a line of ours, and each line is cut.
 import { basename, dirname, join, isAbsolute } from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync, openSync, closeSync, lstatSync, existsSync, rmSync } from 'node:fs';
-import { readInput, runBrainlink, startBrainlink, emit, domainState, failOpen, boardKey, boardFile, boardHost, boardLabel, keptLabel, CAP_BYTES } from './lib.mjs';
+import { readInput, runBrainlink, startBrainlink, emit, domainState, failOpen, boardKey, boardFile, boardHost, boardLabel, keptLabel, inCodex, CAP_BYTES } from './lib.mjs';
 
 const TICK_MS = 2 * 60_000;
 const LINE_BYTES = 440;
@@ -123,7 +123,7 @@ function main() {
   const newer = view.you?.newerVersion;
   const behind =
     !seen.toldNewer && VERSION && typeof newer === 'string' && VERSION_RE.test(newer)
-      ? `brainctx plugin ${VERSION} is behind ${newer} on another session: run /plugin update brainctx, then /reload-plugins.`
+      ? `brainctx plugin ${VERSION} is behind ${newer} on another session: run ${inCodex() ? 'codex plugin marketplace upgrade brainctx, then trust the hooks again with /hooks in a new session' : '/plugin update brainctx, then /reload-plugins'}.`
       : '';
   // Claims this session lost by being away more than 24 hours. Everything
   // else a resume brings back is already in the board view and the posts.
