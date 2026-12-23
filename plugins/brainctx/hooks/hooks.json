@@ -1,25 +1,25 @@
 {
   "hooks": {
     "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.mjs\"", "timeout": 20 } ] },
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" start", "timeout": 8 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/session-start.mjs\"", "statusMessage": "brainctx: load your rules", "timeout": 20 } ] },
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" start", "statusMessage": "brainctx: join the board", "timeout": 8 } ] }
     ],
     "SubagentStart": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/subagent-start.mjs\"", "timeout": 3 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/subagent-start.mjs\"", "statusMessage": "brainctx: give the subagent your rules", "timeout": 3 } ] }
     ],
     "PreToolUse": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-tool-use.mjs\"", "timeout": 3 } ] },
-      { "matcher": "SendMessage", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/cold-wake.mjs\"", "timeout": 3 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-tool-use.mjs\"", "statusMessage": "brainctx: look for memories about this tool", "timeout": 3 } ] },
+      { "matcher": "SendMessage", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/cold-wake.mjs\"", "statusMessage": "brainctx: work out what waking the subagent cost", "timeout": 3 } ] }
     ],
     "PostToolUse": [
-      { "matcher": "Bash|AskUserQuestion|request_user_input|mcp__.*", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/post-tool-use.mjs\"", "timeout": 3 } ] },
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" tick", "timeout": 5 } ] }
+      { "matcher": "Bash|AskUserQuestion|request_user_input|mcp__.*", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/post-tool-use.mjs\"", "statusMessage": "brainctx: remind to save what matters", "timeout": 3 } ] },
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" tick", "statusMessage": "brainctx: check the board", "timeout": 5 } ] }
     ],
     "PostToolUseFailure": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/post-tool-use-failure.mjs\"", "timeout": 3 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/post-tool-use-failure.mjs\"", "statusMessage": "brainctx: look for a saved fix", "timeout": 3 } ] }
     ],
     "SessionEnd": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" end", "timeout": 3 } ] }
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/board.mjs\" end", "statusMessage": "brainctx: leave the board", "timeout": 3 } ] }
     ]
   }
 }

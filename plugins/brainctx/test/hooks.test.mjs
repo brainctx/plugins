@@ -2073,3 +2073,10 @@ test('Codex: triggers for Edit, Write and Agent cover its own names for those to
   assert.deepEqual(lines('spawn_agent'), ['- a: agent']);
   assert.deepEqual(lines('Bash'), ['- b: bash']);
 });
+
+test('every hook has its own name: Codex lists it in /hooks, and both show it while the hook runs', () => {
+  const { hooks } = JSON.parse(readFileSync(join(scripts, '../hooks/hooks.json'), 'utf8'));
+  const names = Object.values(hooks).flat().flatMap((g) => g.hooks.map((h) => h.statusMessage));
+  for (const n of names) assert.match(n ?? '', /^brainctx: \S/);
+  assert.equal(new Set(names).size, names.length);
+});
