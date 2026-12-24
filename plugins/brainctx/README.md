@@ -4,7 +4,7 @@ brainctx is one shared memory for your AI clients and teammates. This plugin con
 
 | | Claude Code | Codex |
 |---|---|---|
-| brainctx MCP tools (OAuth sign-in) | yes | yes |
+| brainctx MCP tools | yes (a `brainctx setup` key, else OAuth) | yes (a `brainctx setup` key in Codex's own config, else OAuth) |
 | `brainctx` skill: call `get_started` first, follow workspace skills | yes | yes |
 | Hook: nudge to save after shipped work | yes | yes, once you trust the hooks |
 | Hooks: rules at session start, subagent rules, tool triggers | with the `brainctx` CLI; without it, one line asking the agent to call `get_started` | the same, once you trust the hooks |
@@ -20,7 +20,7 @@ Claude Code:
 claude plugin marketplace add brainctx/plugins && claude plugin install brainctx@brainctx
 ```
 
-Then run `/mcp`, select `plugin:brainctx:brainctx` and sign in to brainctx in the browser.
+Without a key from `brainctx setup` (see [How it signs in](#how-it-signs-in)), run `/mcp`, select `plugin:brainctx:brainctx` and sign in to brainctx in the browser.
 
 Codex:
 
@@ -38,11 +38,15 @@ Already connected to brainctx another way (the claude.ai connector in Claude Cod
 - Claude Code, in `~/.claude/settings.json`: `"deniedMcpServers": [{ "serverName": "plugin:brainctx:brainctx" }]` (by name: a `serverUrl` entry would block the connector too).
 - Codex, in `~/.codex/config.toml`: a `[mcp_servers.brainctx]` table with the same `url` and `enabled = false`.
 
-No key is stored in the plugin or your config. Tell it which domain a project belongs to with a `.brainctx` file holding the domain slug at the repo root, or `BRAINCTX_DOMAIN`. To set it, run `echo your-domain > .brainctx` in the repo root.
+No key is stored in the plugin. Tell it which domain a project belongs to with a `.brainctx` file holding the domain slug at the repo root, or `BRAINCTX_DOMAIN`. To set it, run `echo your-domain > .brainctx` in the repo root.
 
 The CLI installs from npm and holds the login the hooks use: `npm install -g brainctx`, then `brainctx login`. Without it, `SessionStart` adds one line asking the agent to call `get_started` itself, and the two hooks that read what the CLI fetched (`SubagentStart` rules, `PreToolUse` triggers) do nothing. The hooks also find a CLI still installed as `brainlink`; `brainctx` is preferred.
 
 The old names still work as fallbacks: `BRAINLINK_DOMAIN` (after `BRAINCTX_DOMAIN`), a `.brainlink` file (after `.brainctx`) and `BRAINLINK_HOOK_TIMEOUT_MS` (after `BRAINCTX_HOOK_TIMEOUT_MS`).
+
+## How it signs in
+
+In Claude Code, with a key `brainctx setup` made for Claude Code if there is one: `.mcp.json`'s `headersHelper` runs `scripts/mcp-headers.mjs`, which asks the `brainctx` command for the header (`brainctx mcp-headers claude-code`). Else, with no key, no command, an older command or any failure, with Claude Code's own sign-in (`/mcp`). Codex does not use the helper: `brainctx setup` writes the key it makes for Codex into Codex's own config, as an `[mcp_servers.brainctx]` entry in `~/.codex/config.toml` that takes the place of the plugin's server. Without one, Codex signs in with `codex mcp login brainctx`.
 
 ## Switching from the brainlink plugin
 
@@ -66,7 +70,7 @@ The last brainlink release (0.3.19) tells Claude Code users this at session star
 
 ## What it ships
 
-- `.mcp.json`: remote HTTP MCP server at the hosted brainctx `/mcp/oauth` endpoint.
+- `.mcp.json`: remote HTTP MCP server at the hosted brainctx `/mcp/oauth` endpoint, with `scripts/mcp-headers.mjs` as Claude Code's `headersHelper`.
 - `skills/brainctx/SKILL.md`: tells Claude to call `get_started({ domain })` first and follow workspace skills (`/brainctx:brainctx`).
 - `agents/worker.md` (Claude Code only): a lean worker subagent (`brainctx:worker`) with shell, file, web and brainctx tools only. Without the installed skills, sub-agents and other MCP servers, its first call measured 6.7k tokens against 31.3k for `general-purpose` on a machine with many plugins (empty directory, trivial brief), about 24.5k fewer tokens re-read on every call; in a real repo both carry the same extra CLAUDE.md and git context. It reports any tool a task needed that it lacked.
 - `hooks/hooks.json` and `scripts/`: hooks that deliver memory through the local `brainctx` CLI when it is installed and logged in. The CLI holds the login; nothing secret is stored in the plugin. Every hook fails open (exit 0) when the CLI is missing, not logged in, slow or failing, so it never blocks a session or a tool call.

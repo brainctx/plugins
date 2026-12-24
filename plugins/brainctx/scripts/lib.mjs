@@ -1,7 +1,8 @@
 // Shared helpers for the brainctx hooks. Every hook fails open: any error
 // means exit 0 with no output, so a broken hook never blocks Claude Code or
 // Codex, and no hook blocks on purpose either.
-// The `brainctx` CLI holds its own login; nothing secret is read or printed here.
+// The `brainctx` CLI holds its own login, and no hook reads or prints a secret.
+// Only mcp-headers.mjs, which is no hook, passes on a key the CLI gives it.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync, accessSync, realpathSync, constants } from 'node:fs';
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
