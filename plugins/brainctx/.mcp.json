@@ -2,7 +2,8 @@
   "mcpServers": {
     "brainctx": {
       "type": "http",
-      "url": "https://mcp.brainctx.com/mcp/oauth"
+      "url": "https://mcp.brainctx.com/mcp/oauth",
+      "headersHelper": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/mcp-headers.mjs\""
     }
   }
 }

@@ -22,6 +22,7 @@ if (mode === 'fail' || mode === 'stalefail') process.exit(1);
 if (mode === 'hang') { require('child_process').spawnSync('sleep', ['30']); }
 const arg = (n) => { const i = a.indexOf(n); return i < 0 ? undefined : a[i + 1]; };
 const out = (o) => console.log(JSON.stringify(o));
+if (a[0] === 'mcp-headers') process.env.STUB_RAW ? console.log(process.env.STUB_RAW) : out({ Authorization: 'Bearer SECRET', 'x-url': process.env.CLAUDE_CODE_MCP_SERVER_URL || '' });
 if (a[0] === 'get_started') console.log('rules for ' + arg('--domain'));
 if (a[0] === 'brainlink_write' && mode === 'boardempty') out({ now: '2026-12-04T12:00:00.000Z', next: '2026-12-04T12:00:00.000Z', sessions: [], posts: [], note: 'n' });
 if (a[0] === 'brainlink_write' && mode === 'boardro') { console.error(JSON.stringify({ error: 'read-only key', status: 403, code: 'key_read_only' })); process.exit(1); }
@@ -2079,4 +2080,51 @@ test('every hook has its own name: Codex lists it in /hooks, and both show it wh
   const names = Object.values(hooks).flat().flatMap((g) => g.hooks.map((h) => h.statusMessage));
   for (const n of names) assert.match(n ?? '', /^brainctx: \S/);
   assert.equal(new Set(names).size, names.length);
+});
+
+// What .mcp.json's headersHelper runs: the command's headers, else `{}`, so
+// Claude Code offers its own sign-in (ugglr/brainlink#1156).
+const URL_ENV = { CLAUDE_CODE_MCP_SERVER_URL: 'https://mcp.brainctx.com/mcp/oauth' };
+const headers = (e, extra = {}) => e.run('mcp-headers.mjs', '', { ...URL_ENV, ...extra });
+
+test('headersHelper: the command is asked for claude-code with the server URL, and its headers pass through', () => {
+  const e = env();
+  const log = join(e.root, 'log');
+  const r = headers(e, { STUB_LOG: log });
+  assert.equal(r.status, 0);
+  assert.deepEqual(JSON.parse(r.out), { Authorization: 'Bearer SECRET', 'x-url': URL_ENV.CLAUDE_CODE_MCP_SERVER_URL });
+  assert.equal(r.err, '');
+  assert.deepEqual(JSON.parse(readFileSync(log, 'utf8')), ['mcp-headers', 'claude-code']);
+});
+
+test('headersHelper: no command, a failing one, or other output gives {} and exit 0, and nothing secret', () => {
+  const cases = [
+    [env({ stub: false }), {}],
+    // An older command does not know mcp-headers: it exits non-zero.
+    [env(), { STUB_MODE: 'fail' }],
+    [env(), { STUB_MODE: 'stalefail' }],
+    ...['', 'Usage: brainctx token=SECRET', '["SECRET"]', '"SECRET"', 'null', '{"Authorization":1}', '{"a":{"b":"SECRET"}}', '{}\nSECRET'].map((STUB_RAW) => [env(), { STUB_RAW: STUB_RAW || ' ' }]),
+  ];
+  for (const [e, extra] of cases) {
+    const r = headers(e, extra);
+    assert.deepEqual([r.status, r.out, r.err], [0, '{}', ''], JSON.stringify(extra));
+  }
+});
+
+test('headersHelper: a command that hangs is stopped within 6 seconds and gives {}', () => {
+  const from = Date.now();
+  const r = headers(env(), { STUB_MODE: 'hang' });
+  assert.deepEqual([r.status, r.out, r.err], [0, '{}', '']);
+  assert.ok(Date.now() - from < 9000);
+});
+
+test('headersHelper: a stderr warning beside good headers is not passed on', () => {
+  const r = headers(env(), { STUB_MODE: 'stale' });
+  assert.match(r.out, /^\{"Authorization"/);
+  assert.equal(r.err, '');
+});
+
+test('.mcp.json runs the headers script and keeps its type and url', () => {
+  const { brainctx } = JSON.parse(readFileSync(join(scripts, '..', '.mcp.json'), 'utf8')).mcpServers;
+  assert.deepEqual(brainctx, { type: 'http', url: URL_ENV.CLAUDE_CODE_MCP_SERVER_URL, headersHelper: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-headers.mjs"' });
 });
