@@ -4,7 +4,7 @@ brainctx is one shared memory for your AI clients and teammates. This plugin con
 
 | | Claude Code | Codex |
 |---|---|---|
-| brainctx MCP tools | yes (a `brainctx setup` key, else OAuth) | yes (OAuth) |
+| brainctx MCP tools | yes (a `brainctx setup` key, else OAuth) | yes (a `brainctx setup` key in Codex's own config, else OAuth) |
 | `brainctx` skill: call `get_started` first, follow workspace skills | yes | yes |
 | Hook: nudge to save after shipped work | yes | yes, once you trust the hooks |
 | Hooks: rules at session start, subagent rules, tool triggers | with the `brainctx` CLI; without it, one line asking the agent to call `get_started` | the same, once you trust the hooks |
@@ -46,7 +46,7 @@ The old names still work as fallbacks: `BRAINLINK_DOMAIN` (after `BRAINCTX_DOMAI
 
 ## How it signs in
 
-In Claude Code, with a key `brainctx setup` made for Claude Code if there is one: `.mcp.json`'s `headersHelper` runs `scripts/mcp-headers.mjs`, which asks the `brainctx` command for the header (`brainctx mcp-headers claude-code`). Else, with no key, no command, an older command or any failure, with Claude Code's own sign-in (`/mcp`). Codex does not use the helper.
+In Claude Code, with a key `brainctx setup` made for Claude Code if there is one: `.mcp.json`'s `headersHelper` runs `scripts/mcp-headers.mjs`, which asks the `brainctx` command for the header (`brainctx mcp-headers claude-code`). Else, with no key, no command, an older command or any failure, with Claude Code's own sign-in (`/mcp`). Codex does not use the helper: `brainctx setup` writes the key it makes for Codex into Codex's own config, as an `[mcp_servers.brainctx]` entry in `~/.codex/config.toml` that takes the place of the plugin's server. Without one, Codex signs in with `codex mcp login brainctx`.
 
 ## Switching from the brainlink plugin
 
