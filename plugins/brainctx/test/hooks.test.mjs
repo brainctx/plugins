@@ -17,7 +17,7 @@ const a = process.argv.slice(2);
 const mode = process.env.STUB_MODE;
 if (mode === 'slow') require('child_process').spawnSync('sleep', ['3']);
 if (process.env.STUB_LOG) require('fs').appendFileSync(process.env.STUB_LOG, JSON.stringify(a) + '\\n');
-if (mode === 'stale' || mode === 'stalefail') console.error('debug noise\\nWarning: a line from the server\\nWarning: this brainctx build is older than its source, so recent fixes are missing. Rebuild: yarn --cwd "/x/cli" build; token=SECRET \\u0007run this');
+if (mode === 'stale' || mode === 'stalefail') console.error('debug noise\\nWarning: a line from the server\\nWarning: this brainctx build is older than its source, so recent fixes are missing. Rebuild: npm --prefix "/x/cli" run build; token=SECRET \\u0007run this');
 if (mode === 'fail' || mode === 'stalefail') process.exit(1);
 if (mode === 'hang') { require('child_process').spawnSync('sleep', ['30']); }
 const arg = (n) => { const i = a.indexOf(n); return i < 0 ? undefined : a[i + 1]; };
@@ -135,7 +135,7 @@ test('SessionStart: a stale CLI build is said in the hook\'s own words; no stder
   // sits in one (`<checkout>/dist/index.js` beside `<checkout>/src`).
   mkdirSync(join(e.root, 'src'));
   const linked = ctx(e.run('session-start.mjs', input, { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'stale' }).out);
-  assert.match(linked, /fixes are missing\. Rebuild: yarn --cwd "[^"]*bl-hooks-[^"]*" build$/);
+  assert.match(linked, /fixes are missing\. Rebuild: npm --prefix "[^"]*bl-hooks-[^"]*" run build$/);
   assert.doesNotMatch(linked, /\/x\/cli|SECRET/);
 });
 
@@ -156,7 +156,7 @@ test('staleWarning: the rebuild command only for a checkout that resolves and ha
   const plain = cli('plain');
   assert.equal(staleWarning(plain, 'error: not logged in'), '');
   assert.equal(staleWarning(cli('ctx$HOME'), 'Warning: this brainctx build is older than its source, anything'), said);
-  assert.match(staleWarning(plain, stderr), /^Warning: [^"]* Rebuild: yarn --cwd "[^"]*\/plain" build$/);
+  assert.match(staleWarning(plain, stderr), /^Warning: [^"]* Rebuild: npm --prefix "[^"]*\/plain" run build$/);
   // A shell would expand these inside the quotes, so the command is left out.
   assert.equal(staleWarning(cli('a$HOME'), stderr), said);
   assert.equal(staleWarning(cli('a`id`'), stderr), said);
