@@ -82,7 +82,7 @@ export function staleWarning(cli, stderr) {
   let rebuild = '';
   try {
     const root = dirname(dirname(realpathSync(cli)));
-    if (existsSync(join(root, 'src')) && PLAIN_PATH.test(root)) rebuild = ` Rebuild: yarn --cwd "${root}" build`;
+    if (existsSync(join(root, 'src')) && PLAIN_PATH.test(root)) rebuild = ` Rebuild: npm --prefix "${root}" run build`;
   } catch {
     /* the CLI moved since it ran: warn without the command */
   }
