@@ -2,12 +2,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync } from 'node:fs';
+import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL } from '../scripts/lib.mjs';
+import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL, notePaths, workDirs } from '../scripts/lib.mjs';
 
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 
@@ -44,6 +44,7 @@ if (a[0] === 'list_tags') {
   // by frequency: 150 plain tags first, the trigger tags (as the server stores
   // them) last; --prefix keeps the tags starting with it, --limit cuts the tail
   const all = Array.from({ length: 150 }, (_, i) => ({ tag: 't' + i, count: 200 - i }));
+  if (process.env.STUB_TAGS) all.push(...process.env.STUB_TAGS.split(',').map((tag) => ({ tag, count: 1 })));
   if (mode !== 'notriggers') all.push({ tag: 'when-bash', count: 1 }, { tag: 'when-mcp-x', count: 1 }, { tag: 'when-bad_tag', count: 1 });
   const p = (arg('--prefix') ?? '').toLowerCase();
   out({ items: all.filter((t) => t.tag.startsWith(p)).slice(0, Number(arg('--limit') ?? 100)) });
@@ -61,6 +62,8 @@ if (a[0] === 'search') {
       { slug: 'npm-enoent', createdAt: '2026-11-29T10:00:00Z', content: '\`npm ERR! code ENOENT\` means ' + '\u00e9'.repeat(300) },
       { slug: 'enoent-two', createdAt: '2026-11-28T10:00:00Z', preview: 'Also \`code ENOENT\` means a missing file' },
     ] });
+  } else if (tags.length && process.env.STUB_ITEMS) {
+    out({ items: JSON.parse(process.env.STUB_ITEMS) });
   } else if (tags.length) {
     out({ items: [
       { slug: 'bash-rule', preview: 'use rg not grep', tags: ['when-bash', 'x'] },
@@ -2127,4 +2130,233 @@ test('headersHelper: a stderr warning beside good headers is not passed on', () 
 test('.mcp.json runs the headers script and keeps its type and url', () => {
   const { brainctx } = JSON.parse(readFileSync(join(scripts, '..', '.mcp.json'), 'utf8')).mcpServers;
   assert.deepEqual(brainctx, { type: 'http', url: URL_ENV.CLAUDE_CODE_MCP_SERVER_URL, headersHelper: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-headers.mjs"' });
+});
+
+// Notes about files (`when:file`, ugglr/brainlink#1222).
+const note = (slug, text, tags = ['when-file']) => ({ slug, preview: text, tags });
+const NOTES = [
+  note('mig', 'Never edit `backend/migrations/` by hand.'),
+  note('ax', 'Trap in `src/a.ts`.'),
+  note('cfg', 'Cut feature, see `backend/src/x.ts`.'),
+];
+const filesFile = (e, sid = 's1') => join(e.data, `files-${sid}.json`);
+// SessionStart with these hits; `notriggers` leaves when-file as the only trigger tag.
+function withNotes(items = NOTES, { sid = 's1', source = 'startup', tags = 'when-file', mode = 'notriggers', e = env(), extra = {} } = {}) {
+  e.run('session-start.mjs', { session_id: sid, cwd: e.root, source }, { BRAINCTX_DOMAIN: 'acme', STUB_MODE: mode, STUB_TAGS: tags, STUB_ITEMS: JSON.stringify(items), ...extra });
+  return e;
+}
+const touch = (e, tool_name, tool_input, more = {}, extra = {}) =>
+  e.run('pre-tool-use.mjs', { session_id: 's1', cwd: '/repo', tool_name, tool_input, ...more }, extra);
+const HEAD = 'brainctx notes about files in this call:';
+const slugs = (r) => (r.out ? ctx(r.out).split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).split(':')[0]) : []);
+// Which notes one call shows to an agent that has seen none.
+const seen = (e, tool_name, tool_input, more = {}) => slugs(touch(e, tool_name, tool_input, { agent_id: `n${Math.random()}`, ...more }));
+
+test('notePaths: backtick-quoted paths of two or more segments, folders marked', () => {
+  assert.deepEqual(notePaths('`backend/migrations/` `./src/a.ts` `/docs/api/**` `lib/util/*` `.github/workflows`'), ['backend/migrations', 'src/a.ts', 'docs/api', 'lib/util', '.github/workflows']);
+  assert.deepEqual(notePaths('`src/` `verify.sh` `npm run a/b` `https://a.b/c` src/b.ts `src/**`'), []);
+  assert.equal(notePaths(Array.from({ length: 8 }, (_, i) => `\`a/f${i}.ts\``).join(' ')).length, 5);
+  assert.deepEqual(notePaths('See `src/a.ts:42` and `src/b.ts:42-60`.'), ['src/a.ts', 'src/b.ts']);
+});
+
+test('notePaths: the first sentence names the files; the rest only when it names none', () => {
+  assert.deepEqual(notePaths('- s: Trap in `src/a.ts`, v1.2 too. Compare with `origin/main` and `application/json`.'), ['src/a.ts']);
+  assert.deepEqual(notePaths('- s: A trap here. It is in `src/a.ts`.'), ['src/a.ts']);
+  assert.deepEqual(notePaths('- s: Never `npm. test` in `lib/x`! Then `origin/main`.'), ['lib/x']);
+});
+
+test('file notes: cached from the when- search, a note without a path skipped, one CLI search', () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'bl-log-')), 'log');
+  made.push(dirname(log));
+  const e = withNotes([...NOTES, note('nopath', 'just words'), note('long', `\`src/long.ts\` ${'\u00e9'.repeat(400)}`)], { extra: { STUB_LOG: log } });
+  const cache = JSON.parse(readFileSync(filesFile(e), 'utf8'));
+  assert.deepEqual(cache.notes.map((n) => n.slug), ['mig', 'ax', 'cfg', 'long']);
+  assert.deepEqual(cache.notes[0].paths, ['backend/migrations']);
+  assert.deepEqual(cache.shown, []);
+  assert.ok(Buffer.byteLength(cache.notes[3].line) <= 300);
+  assert.equal(statSync(filesFile(e)).mode & 0o777, 0o600);
+  assert.ok(!existsSync(cacheFile(e, 's1'))); // no tool notes
+  const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(calls.filter((c) => c[0] === 'search' && !c.includes('error-fix')).length, 1);
+});
+
+test('file notes: when-file survives the 20-tag cap and is not limited to 10', () => {
+  const tags = [...Array.from({ length: 25 }, (_, i) => `when-t${i}`), 'when-file'].join(',');
+  const many = Array.from({ length: 15 }, (_, i) => note(`n${i}`, `\`src/f${i}.ts\``));
+  const log = join(mkdtempSync(join(tmpdir(), 'bl-log-')), 'log');
+  made.push(dirname(log));
+  const e = withNotes(many, { tags, extra: { STUB_LOG: log } });
+  assert.equal(JSON.parse(readFileSync(filesFile(e), 'utf8')).notes.length, 15);
+  const search = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((c) => c[0] === 'search' && !c.includes('error-fix'));
+  assert.ok(search.includes('when-file'));
+  assert.equal(search[search.indexOf('--limit') + 1], '100'); // file notes do not push tool notes out
+});
+
+test('file notes: Read, Edit and Bash on a matching file; absolute paths and worktrees', () => {
+  const e = withNotes();
+  const r = touch(e, 'Read', { file_path: '/repo/src/a.ts' });
+  assert.equal(ctx(r.out), `${HEAD}\n- ax: Trap in \`src/a.ts\`.`);
+  assert.equal(JSON.parse(r.out).hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.deepEqual(seen(e, 'Edit', { file_path: '/home/x/wt/feat-1/backend/migrations/001.sql' }), ['mig']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat ./backend/src/x.ts' }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls backend/migrations' }), ['mig']);
+  assert.deepEqual(seen(e, 'Grep', { path: '/repo/backend/migrations', pattern: 'x' }), ['mig']);
+  assert.deepEqual(seen(e, 'NotebookEdit', { notebook_path: '/repo/src/a.ts' }), ['ax']);
+});
+
+test('file notes: cwd inside the folder, or a cd into it', () => {
+  const e = withNotes();
+  assert.deepEqual(seen(e, 'Bash', { command: "cd backend && python3 - <<'EOF'\np='src/x.ts'\nEOF" }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd /abs/repo/backend; cat ./src/x.ts' }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat src/x.ts' }, { cwd: '/repo/backend' }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat migrations/1.sql' }, { cwd: '/repo/backend/' }), ['mig']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat src/x.ts' }), []); // not in backend
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat src/x.ts' }, { cwd: '/repo/mybackend' }), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cat ../frontend/src/x.ts' }, { cwd: '/repo/backend' }), []);
+});
+
+test('file notes: a folder known only as a bare word needs a slash after it', () => {
+  const e = withNotes([note('t', '`backend/test/`'), note('bd', '`backend/build/`'), note('mg', '`backend/migrations/`')]);
+  const cwd = { cwd: '/repo/backend' };
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd backend && npm test' }), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'npm run build' }, cwd), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'git commit -m "add migrations"' }, cwd), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls migrations/' }, cwd), ['mg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'node test/a.js' }, cwd), ['t']);
+});
+
+test('file notes: a call made inside the named folder counts', () => {
+  const e = withNotes([note('s', '`backend/src/`')]);
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls' }, { cwd: '/repo/backend/src/memory' }), ['s']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd backend/src/memory && ls' }), ['s']);
+  assert.deepEqual(seen(e, 'Read', { file_path: 'x.ts' }, { cwd: '/repo/backend/src' }), ['s']);
+  assert.deepEqual(seen(e, 'Bash', {}, { cwd: '/repo/backend/src' }), []); // a call without text
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls' }, { cwd: '/repo/backend/src-old' }), []);
+});
+
+test('file notes: Windows paths and a quoted cd', () => {
+  const e = withNotes();
+  assert.deepEqual(seen(e, 'Read', { file_path: 'C:\\repo\\src\\a.ts' }), ['ax']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd "/abs/my repo/backend" && cat src/x.ts' }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: "cd '/abs/my repo/backend' && cat src/x.ts" }), ['cfg']);
+});
+
+test('workDirs: many blank lines do not stall the hook', () => {
+  const t0 = Date.now();
+  workDirs('/repo', `${'\n'.repeat(100_000)}ls`);
+  assert.ok(Date.now() - t0 < 2000); // 4.4 s when the separator ate newlines
+});
+
+test('file notes: no match on look-alikes, nor on content being written', () => {
+  const e = withNotes([...NOTES, note('dot', '`src/b+(1).ts`')]);
+  for (const [tool, input] of [
+    ['Read', { file_path: '/repo/mybackend/migrations/1.sql' }],
+    ['Read', { file_path: '/repo/back-backend/migrations/1.sql' }],
+    ['Read', { file_path: '/repo/backend/migrations-old/1.sql' }],
+    ['Read', { file_path: '/repo/src/a.tsx' }],
+    ['Read', { file_path: '/repo/src/a.ts.bak' }],
+    ['Read', { file_path: '/repo/src/aXts' }],
+    ['Write', { file_path: '/repo/README.md', content: 'see src/a.ts' }],
+    ['Edit', { file_path: '/repo/README.md', old_string: 'src/a.ts', new_string: 'backend/migrations/' }],
+    ['Bash', {}],
+  ]) assert.deepEqual(seen(e, tool, input), [], JSON.stringify(input));
+  assert.deepEqual(seen(e, 'Read', { file_path: '/repo/src/b+(1).ts' }), ['dot']); // regex characters are literal
+});
+
+test('file notes: once per agent, again for a subagent and after a compaction', () => {
+  const e = withNotes();
+  const read = (more) => slugs(touch(e, 'Read', { file_path: '/repo/src/a.ts' }, more));
+  assert.deepEqual(read(), ['ax']);
+  assert.equal(touch(e, 'Read', { file_path: '/repo/src/a.ts' }).out, '');
+  assert.deepEqual(read({ agent_id: 'a1', agent_type: 'general-purpose' }), ['ax']);
+  assert.deepEqual(read({ agent_id: 'a1' }), []);
+  withNotes(NOTES, { e, source: 'compact' });
+  assert.deepEqual(read(), ['ax']);
+});
+
+test('file notes: three per call, the fourth on the next one', () => {
+  const e = withNotes([1, 2, 3, 4].map((i) => note(`n${i}`, '`src/a.ts`')));
+  const read = () => slugs(touch(e, 'Read', { file_path: '/repo/src/a.ts' }));
+  assert.deepEqual(read(), ['n1', 'n2', 'n3']);
+  assert.deepEqual(read(), ['n4']);
+  assert.deepEqual(read(), []);
+});
+
+test('file notes: bench- agents see tool notes only', () => {
+  const e = withNotes([...NOTES, note('b', 'use rg', ['when-bash'])], { tags: 'when-file,when-bash' });
+  const r = touch(e, 'Bash', { command: 'cat src/a.ts' }, { agent_id: 'x', agent_type: 'bench-receiver-cli' });
+  assert.equal(ctx(r.out), 'brainctx memories for Bash:\n- b: use rg');
+});
+
+test('file notes: before the tool notes, in one output', () => {
+  const e = withNotes([...NOTES, note('b', 'use rg', ['when-bash'])], { tags: 'when-file,when-bash' });
+  const r = touch(e, 'Bash', { command: 'cat src/a.ts' });
+  assert.equal(ctx(r.out), `${HEAD}\n- ax: Trap in \`src/a.ts\`.\nbrainctx memories for Bash:\n- b: use rg`);
+});
+
+test('file notes: the three longest fit whole beside many tool notes, and are marked', () => {
+  const e = withNotes([1, 2, 3].map((i) => note(`n${i}`, `\`src/a.ts\` ${'x'.repeat(400)}`)));
+  writeFileSync(cacheFile(e, 's1'), JSON.stringify({ 'when-read': Array.from({ length: 10 }, (_, i) => `- t${i}: ${'y'.repeat(80)}`) }));
+  const r = touch(e, 'Read', { file_path: '/repo/src/a.ts' });
+  assert.deepEqual(slugs(r).slice(0, 3), ['n1', 'n2', 'n3']);
+  for (const n of JSON.parse(readFileSync(filesFile(e), 'utf8')).notes) assert.ok(ctx(r.out).split('\n').includes(n.line));
+  assert.ok(Buffer.byteLength(ctx(r.out)) <= 1024);
+  assert.deepEqual(JSON.parse(readFileSync(filesFile(e), 'utf8')).shown, ['main:n1', 'main:n2', 'main:n3']);
+});
+
+test('file notes: Codex apply_patch reads the file headers, not the patch body', () => {
+  const e = withNotes(NOTES, { sid: CODEX_IDS[0], extra: CODEX });
+  const patch = (command) => slugs(e.run('pre-tool-use.mjs', codexInput(e, CODEX_IDS[0], 'PreToolUse', { tool_name: 'apply_patch', tool_input: { command }, agent_id: `n${Math.random()}` }), CODEX));
+  assert.deepEqual(patch('*** Begin Patch\n*** Update File: src/a.ts\n@@\n-x\n+y\n*** End Patch'), ['ax']);
+  assert.deepEqual(patch('*** Begin Patch\n*** Add File: backend/migrations/2.sql\n+x\n*** End Patch'), ['mig']);
+  assert.deepEqual(patch('*** Begin Patch\n*** Update File: b.ts\n*** Move to: backend/src/x.ts\n*** End Patch'), ['cfg']);
+  assert.deepEqual(patch('*** Begin Patch\n*** Add File: README.md\n+see src/a.ts\n*** End Patch'), []);
+});
+
+test('file notes: a broken or missing cache is no notes; a stale one goes at SessionStart', () => {
+  const e = withNotes([...NOTES, note('b', 'use rg', ['when-bash'])], { tags: 'when-file,when-bash' });
+  for (const bad of ['{"notes":[', 'null', '{}', '{"notes":[null,{"paths":3}],"shown":[]}']) {
+    writeFileSync(filesFile(e), bad);
+    const r = touch(e, 'Bash', { command: 'cat src/a.ts' });
+    assert.equal(r.status, 0, bad);
+    assert.equal(ctx(r.out), 'brainctx memories for Bash:\n- b: use rg', bad);
+  }
+  const old = join(e.data, 'files-old.json');
+  writeFileSync(old, '{}');
+  const t = new Date(Date.now() - 8 * 864e5);
+  utimesSync(old, t, t);
+  writeFileSync(filesFile(e), '{}');
+  e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme', STUB_MODE: 'fail' });
+  assert.ok(!existsSync(old) && !existsSync(filesFile(e)));
+});
+
+// A dangling link stats as a temp file does that another hook renamed away after readdir.
+test('SessionStart: a file gone between listing and stat is left alone and costs nothing', () => {
+  const e = env();
+  mkdirSync(e.data, { recursive: true });
+  const gone = join(e.data, 'files-other.1.tmp.json');
+  symlinkSync(join(e.root, 'nowhere'), gone);
+  e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme' });
+  assert.ok(existsSync(cacheFile(e, 's1')));
+  assert.ok(lstatSync(gone));
+});
+
+// PreCompact (ugglr/brainlink#228): plain stdout, read as summary instructions.
+const UNSAVED = 'End the summary with a section "Not yet in brainctx": the decisions, findings, commits and blockers of this conversation that were not saved to brainctx, one line each, marking what is still in progress. Leave the section out when there is nothing. It is a list to save from at the next natural pause, never ahead of what the user asked for.';
+
+test('PreCompact: plain instructions with a domain, nothing without one or in Codex, no CLI call', () => {
+  const e = env({ stub: false });
+  const run = (extra, more = {}) => e.run('pre-compact.mjs', { session_id: 's1', cwd: e.root, hook_event_name: 'PreCompact', ...more }, extra);
+  assert.equal(run({ BRAINCTX_DOMAIN: 'acme' }).out, UNSAVED);
+  assert.equal(run({}).out, '');
+  assert.equal(run({ BRAINCTX_DOMAIN: 'not a slug!' }).out, '');
+  assert.equal(run(CODEX).out, '');
+  writeFileSync(join(e.root, '.brainctx'), '\n');
+  assert.equal(run({}).out, '');
+  writeFileSync(join(e.root, '.brainctx'), 'filedom\n');
+  assert.equal(run({}).out, UNSAVED);
+  const { hooks } = JSON.parse(readFileSync(join(scripts, '../hooks/hooks.json'), 'utf8'));
+  assert.equal(hooks.PreCompact[0].matcher, undefined);
+  assert.equal(hooks.PreCompact[0].hooks[0].timeout, 3);
+  assert.match(hooks.PreCompact[0].hooks[0].command, /pre-compact\.mjs/);
 });

@@ -8,8 +8,11 @@
       { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/subagent-start.mjs\"", "statusMessage": "brainctx: give the subagent your rules", "timeout": 3 } ] }
     ],
     "PreToolUse": [
-      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-tool-use.mjs\"", "statusMessage": "brainctx: look for memories about this tool", "timeout": 3 } ] },
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-tool-use.mjs\"", "statusMessage": "brainctx: look for memories about this call", "timeout": 3 } ] },
       { "matcher": "SendMessage", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/cold-wake.mjs\"", "statusMessage": "brainctx: work out what waking the subagent cost", "timeout": 3 } ] }
+    ],
+    "PreCompact": [
+      { "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/pre-compact.mjs\"", "statusMessage": "brainctx: list what is not saved yet", "timeout": 3 } ] }
     ],
     "PostToolUse": [
       { "matcher": "Bash|AskUserQuestion|request_user_input|mcp__.*", "hooks": [ { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/post-tool-use.mjs\"", "statusMessage": "brainctx: remind to save what matters", "timeout": 3 } ] },

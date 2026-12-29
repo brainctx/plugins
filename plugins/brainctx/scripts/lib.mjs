@@ -5,7 +5,7 @@
 // Only mcp-headers.mjs, which is no hook, passes on a key the CLI gives it.
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, existsSync, statSync, accessSync, realpathSync, constants } from 'node:fs';
-import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, posix } from 'node:path';
 import { homedir, hostname } from 'node:os';
 
 export const CAP_BYTES = 1024; // injected tool-trigger memories
@@ -386,6 +386,26 @@ export function hitLine(h) {
   return text ? `- ${h.slug ?? ''}: ${text}` : '';
 }
 
+// The paths a `when:file` note names: backtick-quoted, two or more segments
+// (one, like `src/`, would match nearly every repo), relative to the repo. From
+// the first sentence; the rest only when that names none, so a later
+// `origin/main` does not count.
+const FIRST_SENTENCE = /^(?:`[^`]*`|[^`.!?]|[.!?](?!\s|$))*/;
+export function notePaths(text) {
+  const [first] = String(text).match(FIRST_SENTENCE);
+  const named = quotedPaths(first);
+  return (named.length ? named : quotedPaths(String(text).slice(first.length))).slice(0, 5);
+}
+function quotedPaths(text) {
+  const paths = [];
+  for (const [, quoted] of text.matchAll(/`([^`]+)`/g)) {
+    if (/\s|^[a-z][\w+.-]*:\/\//i.test(quoted)) continue;
+    const parts = quoted.replace(/^(\.?\/)+/, '').replace(/:\d+(-\d+)?$/, '').replace(/\*+$/, '').split('/').filter(Boolean);
+    if (parts.length >= 2) paths.push(parts.join('/'));
+  }
+  return paths;
+}
+
 // The tag form the server stores (backend/src/memory/normalizeTag.ts): a
 // trigger tagged `when:Bash` comes back as `when-bash`. Applied to a tool
 // name, it gives the form a trigger tag is compared with.
@@ -400,6 +420,50 @@ export function normalizeTag(raw) {
     .replace(/[^a-z0-9-]/g, '')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
+}
+
+// The text of a tool call a path is looked for in. An edit tool's written
+// content does not count, and Codex sends a whole patch as apply_patch's
+// command, so there only its file headers do. A shell command counts whole,
+// a heredoc's text too: scripts edit files that way.
+export function callText(tool, args) {
+  const text = (v) => (typeof v === 'string' ? v : '');
+  let command = text(args?.command);
+  if (tool === 'apply_patch') {
+    command = [...command.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)].map((m) => m[1]).join('\n');
+  }
+  const named = [args?.file_path, args?.notebook_path, args?.path].map((v) => slashes(text(v)));
+  return [...named, command].filter(Boolean).join('\n');
+}
+const slashes = (s) => s.replaceAll('\\', '/'); // Windows paths
+
+// The folders a call works in: cwd, and where each `cd` in its command goes.
+export function workDirs(cwd, command) {
+  const base = slashes(String(cwd || '/'));
+  const cds = String(command ?? '').matchAll(/(?:^|[;&|(\n])[ \t]*cd[ \t]+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;&|()<>]+))/g);
+  return [base, ...[...cds].map((m) => posix.resolve(base, m[1] ?? m[2] ?? m[3]))].map((d) => d.replace(/\/+$/, ''));
+}
+
+// Is `path` (from notePaths) named in `text`, or is the call made inside it?
+// Whole, after anything but a name character, so absolute paths, worktrees and
+// copies match. When its leading folders end one of `dirs`, the rest matches
+// too, but only as a relative path (after a `/` it would be a file of some
+// other folder), and a bare word like `test` only with a `/` after it.
+// Known misses: a chained `cd a && cd b`, a path built from variables,
+// backslash paths inside a shell command.
+export function namesPath(path, text, dirs) {
+  const parts = path.split('/');
+  const found = (rest, before, where) => {
+    const body = rest.join('/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const after = rest.length === 1 && !rest[0].includes('.') ? '/' : '(?![\\w-]|\\.\\w)';
+    return new RegExp(`${before}${body}${after}`).test(where);
+  };
+  if (found(parts, '(?<![\\w.-])', text && [text, ...dirs].join('\n'))) return true;
+  return parts.some((_, k) => {
+    if (!k) return false;
+    const lead = `/${parts.slice(0, k).join('/')}`;
+    return dirs.some((d) => d.endsWith(lead)) && found(parts.slice(k), '(?<![\\w./-])(?:\\./)?', text);
+  });
 }
 
 // Does the trigger tag `when-<t>` cover `tool`? Its normalized name equals
