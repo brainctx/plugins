@@ -5,11 +5,10 @@
 // three a call; benchmark arms (`bench-` agents) get none.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, matchTool, callText, workDirs, namesPath, capBytes, emit, failOpen, CAP_BYTES } from './lib.mjs';
+import { readInput, matchTool, callText, workDirs, namesPath, emit, failOpen, CAP_BYTES } from './lib.mjs';
 
 // Codex's own names, with the Claude Code names a trigger may carry (as its hook matchers accept them).
 const ALSO = { apply_patch: ['Edit', 'Write'], spawn_agent: ['Agent'] };
-const FILE_HEADER = 'brainctx notes about files in this call:';
 
 // Either cache may be missing or broken, and neither may cost the other.
 const orNone = (fn, none) => {
@@ -50,20 +49,16 @@ failOpen(() => {
     { picked: [] },
   );
 
-  const fileText = picked.length ? `${FILE_HEADER}\n${picked.map((n) => n.line).join('\n')}` : '';
-  let out = capBytes([toolText, fileText].filter(Boolean).join('\n'), CAP_BYTES);
-  const printed = out.split('\n');
-  const at = printed.indexOf(FILE_HEADER);
-  const emitted = at < 0 ? [] : picked.filter((n) => printed.indexOf(n.line, at) > at);
-  if (!emitted.length) out = toolText; // no header over nothing
-  else {
+  // File notes first: three always fit the cap, so what is picked is shown.
+  const fileText = picked.length ? `brainctx notes about files in this call:\n${picked.map((n) => n.line).join('\n')}` : '';
+  if (picked.length) {
     // Renamed into place: parallel hooks may show a line twice, never break the file.
     orNone(() => {
       const file = join(dataDir, `files-${sid}.json`);
       const tmp = join(dataDir, `files-${sid}.${process.pid}.tmp.json`);
-      writeFileSync(tmp, JSON.stringify({ ...cache, shown: [...cache.shown, ...emitted.map(key)] }), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ ...cache, shown: [...cache.shown, ...picked.map(key)] }), { mode: 0o600 });
       renameSync(tmp, file);
     });
   }
-  emit('PreToolUse', out, CAP_BYTES);
+  emit('PreToolUse', [fileText, toolText].filter(Boolean).join('\n'), CAP_BYTES);
 });

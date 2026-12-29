@@ -2,12 +2,12 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync } from 'node:fs';
+import { readFileSync, symlinkSync, mkdtempSync, writeFileSync, chmodSync, mkdirSync, rmSync, existsSync, statSync, utimesSync, readdirSync, cpSync, lstatSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { delimiter, join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL, notePaths } from '../scripts/lib.mjs';
+import { matchTool, normalizeTag, fitView, staleWarning, SESSION_CAP_BYTES, isWork, isBrainlinkWrite, isMcpMutation, BRAIN_TOOL, notePaths, workDirs } from '../scripts/lib.mjs';
 
 const scripts = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 
@@ -2153,9 +2153,16 @@ const slugs = (r) => (r.out ? ctx(r.out).split('\n').filter((l) => l.startsWith(
 const seen = (e, tool_name, tool_input, more = {}) => slugs(touch(e, tool_name, tool_input, { agent_id: `n${Math.random()}`, ...more }));
 
 test('notePaths: backtick-quoted paths of two or more segments, folders marked', () => {
-  assert.deepEqual(notePaths('`backend/migrations/` `./src/a.ts` `/docs/api/**` `lib/util/*` `.github/workflows`'), ['backend/migrations/', 'src/a.ts', 'docs/api/', 'lib/util/', '.github/workflows/']);
+  assert.deepEqual(notePaths('`backend/migrations/` `./src/a.ts` `/docs/api/**` `lib/util/*` `.github/workflows`'), ['backend/migrations', 'src/a.ts', 'docs/api', 'lib/util', '.github/workflows']);
   assert.deepEqual(notePaths('`src/` `verify.sh` `npm run a/b` `https://a.b/c` src/b.ts `src/**`'), []);
   assert.equal(notePaths(Array.from({ length: 8 }, (_, i) => `\`a/f${i}.ts\``).join(' ')).length, 5);
+  assert.deepEqual(notePaths('See `src/a.ts:42` and `src/b.ts:42-60`.'), ['src/a.ts', 'src/b.ts']);
+});
+
+test('notePaths: the first sentence names the files; the rest only when it names none', () => {
+  assert.deepEqual(notePaths('- s: Trap in `src/a.ts`, v1.2 too. Compare with `origin/main` and `application/json`.'), ['src/a.ts']);
+  assert.deepEqual(notePaths('- s: A trap here. It is in `src/a.ts`.'), ['src/a.ts']);
+  assert.deepEqual(notePaths('- s: Never `npm. test` in `lib/x`! Then `origin/main`.'), ['lib/x']);
 });
 
 test('file notes: cached from the when- search, a note without a path skipped, one CLI search', () => {
@@ -2164,7 +2171,7 @@ test('file notes: cached from the when- search, a note without a path skipped, o
   const e = withNotes([...NOTES, note('nopath', 'just words'), note('long', `\`src/long.ts\` ${'\u00e9'.repeat(400)}`)], { extra: { STUB_LOG: log } });
   const cache = JSON.parse(readFileSync(filesFile(e), 'utf8'));
   assert.deepEqual(cache.notes.map((n) => n.slug), ['mig', 'ax', 'cfg', 'long']);
-  assert.deepEqual(cache.notes[0].paths, ['backend/migrations/']);
+  assert.deepEqual(cache.notes[0].paths, ['backend/migrations']);
   assert.deepEqual(cache.shown, []);
   assert.ok(Buffer.byteLength(cache.notes[3].line) <= 300);
   assert.equal(statSync(filesFile(e)).mode & 0o777, 0o600);
@@ -2182,6 +2189,7 @@ test('file notes: when-file survives the 20-tag cap and is not limited to 10', (
   assert.equal(JSON.parse(readFileSync(filesFile(e), 'utf8')).notes.length, 15);
   const search = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((c) => c[0] === 'search' && !c.includes('error-fix'));
   assert.ok(search.includes('when-file'));
+  assert.equal(search[search.indexOf('--limit') + 1], '100'); // file notes do not push tool notes out
 });
 
 test('file notes: Read, Edit and Bash on a matching file; absolute paths and worktrees', () => {
@@ -2207,6 +2215,38 @@ test('file notes: cwd inside the folder, or a cd into it', () => {
   assert.deepEqual(seen(e, 'Bash', { command: 'cat ../frontend/src/x.ts' }, { cwd: '/repo/backend' }), []);
 });
 
+test('file notes: a folder known only as a bare word needs a slash after it', () => {
+  const e = withNotes([note('t', '`backend/test/`'), note('bd', '`backend/build/`'), note('mg', '`backend/migrations/`')]);
+  const cwd = { cwd: '/repo/backend' };
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd backend && npm test' }), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'npm run build' }, cwd), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'git commit -m "add migrations"' }, cwd), []);
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls migrations/' }, cwd), ['mg']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'node test/a.js' }, cwd), ['t']);
+});
+
+test('file notes: a call made inside the named folder counts', () => {
+  const e = withNotes([note('s', '`backend/src/`')]);
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls' }, { cwd: '/repo/backend/src/memory' }), ['s']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd backend/src/memory && ls' }), ['s']);
+  assert.deepEqual(seen(e, 'Read', { file_path: 'x.ts' }, { cwd: '/repo/backend/src' }), ['s']);
+  assert.deepEqual(seen(e, 'Bash', {}, { cwd: '/repo/backend/src' }), []); // a call without text
+  assert.deepEqual(seen(e, 'Bash', { command: 'ls' }, { cwd: '/repo/backend/src-old' }), []);
+});
+
+test('file notes: Windows paths and a quoted cd', () => {
+  const e = withNotes();
+  assert.deepEqual(seen(e, 'Read', { file_path: 'C:\\repo\\src\\a.ts' }), ['ax']);
+  assert.deepEqual(seen(e, 'Bash', { command: 'cd "/abs/my repo/backend" && cat src/x.ts' }), ['cfg']);
+  assert.deepEqual(seen(e, 'Bash', { command: "cd '/abs/my repo/backend' && cat src/x.ts" }), ['cfg']);
+});
+
+test('workDirs: many blank lines do not stall the hook', () => {
+  const t0 = Date.now();
+  workDirs('/repo', `${'\n'.repeat(100_000)}ls`);
+  assert.ok(Date.now() - t0 < 2000); // 4.4 s when the separator ate newlines
+});
+
 test('file notes: no match on look-alikes, nor on content being written', () => {
   const e = withNotes([...NOTES, note('dot', '`src/b+(1).ts`')]);
   for (const [tool, input] of [
@@ -2214,6 +2254,7 @@ test('file notes: no match on look-alikes, nor on content being written', () => 
     ['Read', { file_path: '/repo/back-backend/migrations/1.sql' }],
     ['Read', { file_path: '/repo/backend/migrations-old/1.sql' }],
     ['Read', { file_path: '/repo/src/a.tsx' }],
+    ['Read', { file_path: '/repo/src/a.ts.bak' }],
     ['Read', { file_path: '/repo/src/aXts' }],
     ['Write', { file_path: '/repo/README.md', content: 'see src/a.ts' }],
     ['Edit', { file_path: '/repo/README.md', old_string: 'src/a.ts', new_string: 'backend/migrations/' }],
@@ -2247,17 +2288,20 @@ test('file notes: bench- agents see tool notes only', () => {
   assert.equal(ctx(r.out), 'brainctx memories for Bash:\n- b: use rg');
 });
 
-test('file notes: with tool notes in one output, within the cap; only what is printed is marked', () => {
+test('file notes: before the tool notes, in one output', () => {
   const e = withNotes([...NOTES, note('b', 'use rg', ['when-bash'])], { tags: 'when-file,when-bash' });
   const r = touch(e, 'Bash', { command: 'cat src/a.ts' });
-  assert.equal(ctx(r.out), `brainctx memories for Bash:\n- b: use rg\n${HEAD}\n- ax: Trap in \`src/a.ts\`.`);
-  // Tool notes that fill the cap: the file note is not printed, so not marked.
-  writeFileSync(cacheFile(e, 's1'), JSON.stringify({ 'when-read': [`- big: ${'x'.repeat(940)}`] }));
-  const full = ctx(touch(e, 'Read', { file_path: '/repo/backend/src/x.ts' }).out);
-  assert.ok(Buffer.byteLength(full) <= 1024);
-  assert.doesNotMatch(full, /notes about files|- cfg/);
-  assert.deepEqual(seen(e, 'Edit', { file_path: '/repo/backend/src/x.ts' }), ['cfg']);
-  assert.ok(!JSON.parse(readFileSync(filesFile(e), 'utf8')).shown.includes('main:cfg'));
+  assert.equal(ctx(r.out), `${HEAD}\n- ax: Trap in \`src/a.ts\`.\nbrainctx memories for Bash:\n- b: use rg`);
+});
+
+test('file notes: the three longest fit whole beside many tool notes, and are marked', () => {
+  const e = withNotes([1, 2, 3].map((i) => note(`n${i}`, `\`src/a.ts\` ${'x'.repeat(400)}`)));
+  writeFileSync(cacheFile(e, 's1'), JSON.stringify({ 'when-read': Array.from({ length: 10 }, (_, i) => `- t${i}: ${'y'.repeat(80)}`) }));
+  const r = touch(e, 'Read', { file_path: '/repo/src/a.ts' });
+  assert.deepEqual(slugs(r).slice(0, 3), ['n1', 'n2', 'n3']);
+  for (const n of JSON.parse(readFileSync(filesFile(e), 'utf8')).notes) assert.ok(ctx(r.out).split('\n').includes(n.line));
+  assert.ok(Buffer.byteLength(ctx(r.out)) <= 1024);
+  assert.deepEqual(JSON.parse(readFileSync(filesFile(e), 'utf8')).shown, ['main:n1', 'main:n2', 'main:n3']);
 });
 
 test('file notes: Codex apply_patch reads the file headers, not the patch body', () => {
@@ -2284,6 +2328,17 @@ test('file notes: a broken or missing cache is no notes; a stale one goes at Ses
   writeFileSync(filesFile(e), '{}');
   e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme', STUB_MODE: 'fail' });
   assert.ok(!existsSync(old) && !existsSync(filesFile(e)));
+});
+
+// A dangling link stats as a temp file does that another hook renamed away after readdir.
+test('SessionStart: a file gone between listing and stat is left alone and costs nothing', () => {
+  const e = env();
+  mkdirSync(e.data, { recursive: true });
+  const gone = join(e.data, 'files-other.1.tmp.json');
+  symlinkSync(join(e.root, 'nowhere'), gone);
+  e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme' });
+  assert.ok(existsSync(cacheFile(e, 's1')));
+  assert.ok(lstatSync(gone));
 });
 
 // PreCompact (ugglr/brainlink#228): plain stdout, read as summary instructions.

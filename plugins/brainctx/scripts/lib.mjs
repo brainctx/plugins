@@ -387,19 +387,23 @@ export function hitLine(h) {
 }
 
 // The paths a `when:file` note names: backtick-quoted, two or more segments
-// (one, like `src/`, would match nearly every repo), relative to the repo. A
-// folder is returned with a trailing slash.
+// (one, like `src/`, would match nearly every repo), relative to the repo. From
+// the first sentence; the rest only when that names none, so a later
+// `origin/main` does not count.
+const FIRST_SENTENCE = /^(?:`[^`]*`|[^`.!?]|[.!?](?!\s|$))*/;
 export function notePaths(text) {
+  const [first] = String(text).match(FIRST_SENTENCE);
+  const named = quotedPaths(first);
+  return (named.length ? named : quotedPaths(String(text).slice(first.length))).slice(0, 5);
+}
+function quotedPaths(text) {
   const paths = [];
-  for (const [, quoted] of String(text).matchAll(/`([^`]+)`/g)) {
+  for (const [, quoted] of text.matchAll(/`([^`]+)`/g)) {
     if (/\s|^[a-z][\w+.-]*:\/\//i.test(quoted)) continue;
-    const path = quoted.replace(/^(\.?\/)+/, '').replace(/\*+$/, '');
-    const parts = path.split('/').filter(Boolean);
-    if (parts.length < 2) continue;
-    const folder = path.endsWith('/') || !parts.at(-1).includes('.');
-    paths.push(`${parts.join('/')}${folder ? '/' : ''}`);
+    const parts = quoted.replace(/^(\.?\/)+/, '').replace(/:\d+(-\d+)?$/, '').replace(/\*+$/, '').split('/').filter(Boolean);
+    if (parts.length >= 2) paths.push(parts.join('/'));
   }
-  return paths.slice(0, 5);
+  return paths;
 }
 
 // The tag form the server stores (backend/src/memory/normalizeTag.ts): a
@@ -418,9 +422,10 @@ export function normalizeTag(raw) {
     .replace(/^-|-$/g, '');
 }
 
-// The text of a tool call a path is looked for in: what it names, never what
-// it writes. Codex sends a whole patch as apply_patch's command, so there only
-// its file headers count.
+// The text of a tool call a path is looked for in. An edit tool's written
+// content does not count, and Codex sends a whole patch as apply_patch's
+// command, so there only its file headers do. A shell command counts whole,
+// a heredoc's text too: scripts edit files that way.
 export function callText(tool, args) {
   const text = (v) => (typeof v === 'string' ? v : '');
   let command = text(args?.command);
@@ -435,26 +440,29 @@ const slashes = (s) => s.replaceAll('\\', '/'); // Windows paths
 // The folders a call works in: cwd, and where each `cd` in its command goes.
 export function workDirs(cwd, command) {
   const base = slashes(String(cwd || '/'));
-  const cds = String(command ?? '').matchAll(/(?:^|[;&|(\n])\s*cd\s+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;&|()<>]+))/g);
+  const cds = String(command ?? '').matchAll(/(?:^|[;&|(\n])[ \t]*cd[ \t]+(?:"([^"\n]+)"|'([^'\n]+)'|([^\s;&|()<>]+))/g);
   return [base, ...[...cds].map((m) => posix.resolve(base, m[1] ?? m[2] ?? m[3]))].map((d) => d.replace(/\/+$/, ''));
 }
 
-// Is `path` (from notePaths) named in `text`? Whole, after anything but a name
-// character, so absolute paths, worktrees and copies match. When its leading
-// folders end one of `dirs`, the rest matches too, but only as a relative path:
-// after a `/` it would be a file of some other folder.
+// Is `path` (from notePaths) named in `text`, or is the call made inside it?
+// Whole, after anything but a name character, so absolute paths, worktrees and
+// copies match. When its leading folders end one of `dirs`, the rest matches
+// too, but only as a relative path (after a `/` it would be a file of some
+// other folder), and a bare word like `test` only with a `/` after it.
+// Known misses: a chained `cd a && cd b`, a path built from variables,
+// backslash paths inside a shell command.
 export function namesPath(path, text, dirs) {
-  const folder = path.endsWith('/');
-  const parts = path.split('/').filter(Boolean);
-  const found = (rest, before) => {
+  const parts = path.split('/');
+  const found = (rest, before, where) => {
     const body = rest.join('/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`${before}${body}${folder ? '(?![\\w-]|\\.\\w)' : '(?!\\w)'}`).test(text);
+    const after = rest.length === 1 && rest.length < parts.length && !rest[0].includes('.') ? '/' : '(?![\\w-]|\\.\\w)';
+    return new RegExp(`${before}${body}${after}`).test(where);
   };
-  if (found(parts, '(?<![\\w.-])')) return true;
+  if (found(parts, '(?<![\\w.-])', text && [text, ...dirs].join('\n'))) return true;
   return parts.some((_, k) => {
     if (!k) return false;
     const lead = `/${parts.slice(0, k).join('/')}`;
-    return dirs.some((d) => d.endsWith(lead)) && found(parts.slice(k), '(?<![\\w./-])(?:\\./)?');
+    return dirs.some((d) => d.endsWith(lead)) && found(parts.slice(k), '(?<![\\w./-])(?:\\./)?', text);
   });
 }
 

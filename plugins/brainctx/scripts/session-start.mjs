@@ -43,6 +43,12 @@ failOpen(() => {
   cacheSession(input.session_id, domain, started); // after the emit, so a slow cache never costs get_started
 });
 
+// False for a file another session's hook renamed away since it was listed.
+function isOld(p) {
+  const at = statSync(p, { throwIfNoEntry: false })?.mtimeMs;
+  return at !== undefined && Date.now() - at > 7 * 864e5;
+}
+
 function cacheSession(sessionId, domain, started) {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA;
   if (!dataDir || !sessionId || !/^[\w-]+$/.test(sessionId)) return;
@@ -51,7 +57,7 @@ function cacheSession(sessionId, domain, started) {
   const file = join(dataDir, `triggers-${sessionId}.json`);
   for (const f of readdirSync(dataDir)) {
     const p = join(dataDir, f);
-    if (/^(triggers|files|stop|rules|nudge|wrote|errorfix|board)-.*\.json$/.test(f) && Date.now() - statSync(p).mtimeMs > 7 * 864e5) rmSync(p, { force: true });
+    if (/^(triggers|files|stop|rules|nudge|wrote|errorfix|board)-.*\.json$/.test(f) && isOld(p)) rmSync(p, { force: true });
   }
   rmSync(file, { force: true });
   // Gone on every start, so file notes show again after a compaction.
@@ -72,7 +78,7 @@ function cacheSession(sessionId, domain, started) {
   const whens = tags.includes('when-file') ? [...tools, 'when-file'] : tools;
   if (!whens.length) return;
   // One search: --tags is "any of", and each hit lists its own tags.
-  const args = ['search', '--domain', domain, '--limit', '50'];
+  const args = ['search', '--domain', domain, '--limit', '100'];
   for (const t of whens) args.push('--tags', t);
   const triggers = {};
   const notes = [];
@@ -80,7 +86,8 @@ function cacheSession(sessionId, domain, started) {
     const line = hitLine(h);
     if (h.slug && h.tags?.includes('when-file')) {
       const paths = notePaths(line);
-      if (paths.length) notes.push({ slug: h.slug, line: cutBytes(line, 300), paths });
+      // 290: three and their header fit CAP_BYTES even beside capBytes' cut note.
+      if (paths.length) notes.push({ slug: h.slug, line: cutBytes(line, 290), paths });
     }
     for (const t of h.tags ?? []) {
       if (!line || !tools.includes(t)) continue;
