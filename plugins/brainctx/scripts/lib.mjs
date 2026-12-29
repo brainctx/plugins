@@ -455,7 +455,7 @@ export function namesPath(path, text, dirs) {
   const parts = path.split('/');
   const found = (rest, before, where) => {
     const body = rest.join('/').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const after = rest.length === 1 && rest.length < parts.length && !rest[0].includes('.') ? '/' : '(?![\\w-]|\\.\\w)';
+    const after = rest.length === 1 && !rest[0].includes('.') ? '/' : '(?![\\w-]|\\.\\w)';
     return new RegExp(`${before}${body}${after}`).test(where);
   };
   if (found(parts, '(?<![\\w.-])', text && [text, ...dirs].join('\n'))) return true;
