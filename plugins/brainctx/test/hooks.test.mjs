@@ -2285,3 +2285,23 @@ test('file notes: a broken or missing cache is no notes; a stale one goes at Ses
   e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme', STUB_MODE: 'fail' });
   assert.ok(!existsSync(old) && !existsSync(filesFile(e)));
 });
+
+// PreCompact (ugglr/brainlink#228): plain stdout, read as summary instructions.
+const UNSAVED = 'End the summary with a section "Not yet in brainctx": the decisions, findings, commits and blockers of this conversation that were not saved to brainctx, one line each, marking what is still in progress. Leave the section out when there is nothing. It is a list to save from at the next natural pause, never ahead of what the user asked for.';
+
+test('PreCompact: plain instructions with a domain, nothing without one or in Codex, no CLI call', () => {
+  const e = env({ stub: false });
+  const run = (extra, more = {}) => e.run('pre-compact.mjs', { session_id: 's1', cwd: e.root, hook_event_name: 'PreCompact', ...more }, extra);
+  assert.equal(run({ BRAINCTX_DOMAIN: 'acme' }).out, UNSAVED);
+  assert.equal(run({}).out, '');
+  assert.equal(run({ BRAINCTX_DOMAIN: 'not a slug!' }).out, '');
+  assert.equal(run(CODEX).out, '');
+  writeFileSync(join(e.root, '.brainctx'), '\n');
+  assert.equal(run({}).out, '');
+  writeFileSync(join(e.root, '.brainctx'), 'filedom\n');
+  assert.equal(run({}).out, UNSAVED);
+  const { hooks } = JSON.parse(readFileSync(join(scripts, '../hooks/hooks.json'), 'utf8'));
+  assert.equal(hooks.PreCompact[0].matcher, undefined);
+  assert.equal(hooks.PreCompact[0].hooks[0].timeout, 3);
+  assert.match(hooks.PreCompact[0].hooks[0].command, /pre-compact\.mjs/);
+});
