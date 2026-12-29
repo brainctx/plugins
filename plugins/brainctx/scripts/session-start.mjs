@@ -1,11 +1,11 @@
 // SessionStart: get_started for the project's domain as additional context, and
 // cache the binding rules for SubagentStart and memories tagged `when-<tool>`
-// (saved as `when:<ToolName>`) for PreToolUse, and fixes tagged `error-fix` for PostToolUseFailure. A fresh
+// (saved as `when:<ToolName>`) and `when-file` for PreToolUse, and fixes tagged `error-fix` for PostToolUseFailure. A fresh
 // session also gets the last asks typed in another recent session here, from
 // Claude Code's local prompt history.
 import { mkdirSync, writeFileSync, chmodSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, runBrainlink, NO_RESULT, emit, fitView, cliName, capBytes, cutBytes, domainState, parseItems, hitLine, failOpen, inCodex, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
+import { readInput, runBrainlink, NO_RESULT, emit, fitView, cliName, capBytes, cutBytes, domainState, parseItems, hitLine, notePaths, failOpen, inCodex, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
 import { lastAsks } from './last-asks.mjs';
 const deadline = Date.now() + 15000; // one budget for the whole script, under the 20 s hook timeout
 // Each call gets min(its own limit, what is left); no output once the budget is gone.
@@ -51,9 +51,12 @@ function cacheSession(sessionId, domain, started) {
   const file = join(dataDir, `triggers-${sessionId}.json`);
   for (const f of readdirSync(dataDir)) {
     const p = join(dataDir, f);
-    if (/^(triggers|stop|rules|nudge|wrote|errorfix|board)-.*\.json$/.test(f) && Date.now() - statSync(p).mtimeMs > 7 * 864e5) rmSync(p, { force: true });
+    if (/^(triggers|files|stop|rules|nudge|wrote|errorfix|board)-.*\.json$/.test(f) && Date.now() - statSync(p).mtimeMs > 7 * 864e5) rmSync(p, { force: true });
   }
   rmSync(file, { force: true });
+  // Gone on every start, so file notes show again after a compaction.
+  const filesFile = join(dataDir, `files-${sessionId}.json`);
+  rmSync(filesFile, { force: true });
   // No SessionStart reaches a subagent; SubagentStart reads its rules here.
   const rulesFile = join(dataDir, `rules-${sessionId}.json`);
   rmSync(rulesFile, { force: true });
@@ -63,20 +66,29 @@ function cacheSession(sessionId, domain, started) {
   if (!inCodex()) cacheErrorFixes(join(dataDir, `errorfix-${sessionId}.json`));
   // The trigger tags alone, as the server stores them (`when:Bash` is `when-bash`).
   const tagItems = parseItems(call(['list_tags', '--domain', domain, '--prefix', 'when-', '--limit', '500'], 3000) ?? '');
-  const whens = [...new Set(tagItems.map((t) => t.tag).filter((t) => typeof t === 'string' && /^when-[a-z0-9-]+$/.test(t)))].slice(0, 20);
+  const tags = [...new Set(tagItems.map((t) => t.tag).filter((t) => typeof t === 'string' && /^when-[a-z0-9-]+$/.test(t)))];
+  // `when-file` names no tool: it is outside the cap on tool tags.
+  const tools = tags.filter((t) => t !== 'when-file').slice(0, 20);
+  const whens = tags.includes('when-file') ? [...tools, 'when-file'] : tools;
   if (!whens.length) return;
   // One search: --tags is "any of", and each hit lists its own tags.
   const args = ['search', '--domain', domain, '--limit', '50'];
   for (const t of whens) args.push('--tags', t);
   const triggers = {};
+  const notes = [];
   for (const h of parseItems(call(args, 4000) ?? '')) {
     const line = hitLine(h);
+    if (h.slug && h.tags?.includes('when-file')) {
+      const paths = notePaths(line);
+      if (paths.length) notes.push({ slug: h.slug, line: cutBytes(line, 300), paths });
+    }
     for (const t of h.tags ?? []) {
-      if (!line || !whens.includes(t)) continue;
+      if (!line || !tools.includes(t)) continue;
       const list = (triggers[t] ??= []);
       if (list.length < 10) list.push(line);
     }
   }
+  if (notes.length) writeFileSync(filesFile, JSON.stringify({ notes, shown: [] }), { mode: 0o600 });
   if (!Object.keys(triggers).length) return;
   writeFileSync(file, JSON.stringify(triggers), { mode: 0o600 });
 }
