@@ -2421,6 +2421,19 @@ test('CLI folder: a relative XDG_CONFIG_HOME or HOME never leads into the workin
   assert.equal(JSON.parse(run({ XDG_CONFIG_HOME: 'rel' })).from, 'home');
 });
 
+test('CLI folder: no home folder to be found (a container user without one) breaks no hook', () => {
+  const e = env({ stub: false });
+  const pre = join(e.root, 'no-home.mjs');
+  writeFileSync(pre, "import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.homedir = () => { throw new Error('ENOENT'); }; syncBuiltinESMExports();");
+  const r = spawnSync(process.execPath, ['--import', pathToFileURL(pre).href, join(scripts, 'mcp-headers.mjs')], {
+    cwd: e.root,
+    encoding: 'utf8',
+    env: { PATH: join(e.root, 'bin') },
+  });
+  assert.equal(r.stdout, '{}');
+  assert.equal(r.stderr, '');
+});
+
 test('CLI folder: brainlink there is never run, and with neither the name stays brainctx', () => {
   const e = env({ stub: false });
   plant(homeCli(e), 'old', 'brainlink');
@@ -2460,5 +2473,5 @@ test('Windows: the command in the CLI folder, npm\'s global layout there, is run
   const env2 = { ...extra, XDG_CONFIG_HOME: join(e.root, 'home', 'Carl W') };
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, env2);
   assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
-  assert.equal(namedIn(env2), `"${join(folder, 'brainctx')}"`);
+  assert.equal(namedIn(env2), `"${join(folder, 'brainctx').replaceAll('\\', '/')}"`);
 });
