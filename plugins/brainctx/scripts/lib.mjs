@@ -32,7 +32,7 @@ export function readInput() {
 // from it. A list, not a string: ''.split() would give back [''], the project.
 const SAFE_DIRS = (process.env.PATH || '').split(delimiter).filter(isAbsolute);
 
-const CLI_NAMES = ['brainctx', 'brainlink'];
+const CLI_NAME = 'brainctx';
 
 // On Windows npm's launcher is a .cmd, which only a shell can start, and a
 // shell would act on the text passed here. Node runs the script the launcher
@@ -42,25 +42,53 @@ const WINDOWS = process.platform === 'win32';
 const scriptOf = (cli) => join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js');
 const command = (cli) => (WINDOWS ? { file: process.execPath, first: [scriptOf(cli)] } : { file: cli, first: [] });
 
-function cliPath() {
-  for (const name of CLI_NAMES) {
-    for (const dir of SAFE_DIRS) {
-      const p = join(dir, name);
-      try {
-        if (!statSync(p).isFile()) continue;
-        if (WINDOWS && !existsSync(scriptOf(p))) continue;
-        accessSync(p, constants.X_OK);
-        return p;
-      } catch {
-        /* not here, or not executable */
-      }
+// Where `brainctx setup` installs the command when `npm install -g` cannot put it
+// on the PATH (ugglr/brainlink#1370); on Windows npm has no `bin` folder. None
+// when it would be relative (in the project), or when there is no home folder:
+// homedir() throws then, and a hook must not.
+function cliFolder() {
+  try {
+    const xdg = process.env.XDG_CONFIG_HOME;
+    const config = xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.config');
+    return [join(config, 'brainctx', 'cli', WINDOWS ? '' : 'bin')].filter(isAbsolute);
+  } catch {
+    return [];
+  }
+}
+
+function findIn(dirs, name) {
+  for (const dir of dirs) {
+    const p = join(dir, name);
+    try {
+      if (!statSync(p).isFile()) continue;
+      if (WINDOWS && !existsSync(scriptOf(p))) continue;
+      accessSync(p, constants.X_OK);
+      return p;
+    } catch {
+      /* not here, or not executable */
     }
   }
   return null;
 }
 
-// The name of the CLI found on PATH, for text that tells the agent a command to run.
-export const cliName = () => basename(cliPath() || CLI_NAMES[0]);
+// The folder is newer than the old name, so it comes before it and never holds it.
+const cliPath = () => findIn(SAFE_DIRS, CLI_NAME) ?? findIn(cliFolder(), CLI_NAME) ?? findIn(SAFE_DIRS, 'brainlink');
+
+// A path as one shell word. Windows: forward slashes, which Git Bash reads too.
+// PowerShell wants `&` before a quoted path; no one form suits both.
+const quotedPath = (path) => {
+  const p = WINDOWS ? path.replaceAll('\\', '/') : path;
+  if (/^[\w@%+=:,./-]+$/.test(p)) return p;
+  return WINDOWS ? `"${p}"` : `'${p.replaceAll("'", "'\\''")}'`;
+};
+
+// What the agent is told to type: the name, or the whole path when the PATH would not find it.
+export function cliName() {
+  const cli = cliPath();
+  if (!cli) return CLI_NAME;
+  const name = basename(cli);
+  return SAFE_DIRS.some((dir) => join(dir, name) === cli) ? name : quotedPath(cli);
+}
 
 // The CLI's line for a build older than its source (cli/src/stale.ts in
 // ugglr/brainlink) is detected by STALE_LINE; the hook words its own sentence,
@@ -264,7 +292,7 @@ const mapLine = (name, map) =>
       })}`
     : null;
 
-export function fitView(view, domain, header, max, agent, cli = CLI_NAMES[0]) {
+export function fitView(view, domain, header, max, agent, cli = CLI_NAME) {
   const sections = new Map();
   const add = (name, value) => META.has(name) || sections.set(name, value);
   for (const [k, v] of Object.entries(view)) {

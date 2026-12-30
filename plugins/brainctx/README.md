@@ -40,7 +40,7 @@ Already connected to brainctx another way (the claude.ai connector in Claude Cod
 
 No key is stored in the plugin. Tell it which domain a project belongs to with a `.brainctx` file holding the domain slug at the repo root, or `BRAINCTX_DOMAIN`. To set it, run `echo your-domain > .brainctx` in the repo root.
 
-The CLI installs from npm and holds the login the hooks use: `npm install -g brainctx`, then `brainctx login`. Without it, `SessionStart` adds one line asking the agent to call `get_started` itself, and the two hooks that read what the CLI fetched (`SubagentStart` rules, `PreToolUse` triggers) do nothing. The hooks also find a CLI still installed as `brainlink`; `brainctx` is preferred.
+The CLI installs from npm and holds the login the hooks use: `npm install -g brainctx`, then `brainctx login`. Without it, `SessionStart` adds one line asking the agent to call `get_started` itself, and the two hooks that read what the CLI fetched (`SubagentStart` rules, `PreToolUse` triggers) do nothing. Where `npm install -g` does not work, `brainctx setup` puts the command in `~/.config/brainctx/cli` (under `XDG_CONFIG_HOME` when that is set), and the hooks look there when it is not on your `PATH`. The hooks also find a CLI still installed as `brainlink`; `brainctx` is preferred.
 
 The old names still work as fallbacks: `BRAINLINK_DOMAIN` (after `BRAINCTX_DOMAIN`), a `.brainlink` file (after `.brainctx`) and `BRAINLINK_HOOK_TIMEOUT_MS` (after `BRAINCTX_HOOK_TIMEOUT_MS`).
 
