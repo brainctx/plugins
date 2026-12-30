@@ -83,7 +83,7 @@ function main() {
 
   if (event === 'end') {
     // Claude Code gives each SessionEnd hook 1.5 s whatever hooks.json says (#842).
-    startBrainlink(['brainlink_write', JSON.stringify({ tool: 'board_checkin', args: versioned({ domain, session, ended: true }) })]);
+    startBrainlink(['brainctx_write', JSON.stringify({ tool: 'board_checkin', args: versioned({ domain, session, ended: true }) })]);
     return;
   }
   if (event === 'tick') {
@@ -155,7 +155,7 @@ function main() {
   // the posts counted (and any for you past the state's keep), not the
   // whole window (#745).
   const from = isStart || !seen.since ? '' : `, since: '${seen.since}'`;
-  const read = `brainlink_read({ tool: 'board_read', args: { domain: '${domain}', session: '${session}'${from} } })`;
+  const read = `brainctx_read({ tool: 'board_read', args: { domain: '${domain}', session: '${session}'${from} } })`;
   // What was left out, and the call that reads it.
   const pulledLine = (lostMine, posts, moreClaims, moreSessions) => {
     const parts = [
@@ -171,7 +171,7 @@ function main() {
   // for posts: the label as `agent` on a resume write lets get_started tell
   // another live session's note from this one's.
   const agentAsk = isStart ? ` Pass agent: '${session}' on get_started, update_project_state and saves tagged handoff, so other sessions see which work is yours.` : '';
-  let footer = `You are ${session}.${agentAsk} To ask or answer: brainlink_write({ tool: 'board_post', args: { domain: '${domain}', session: '${session}', text <=280, replyTo?, to? } }) (to: a session's label or an @handle); to say what you are doing: tool 'board_checkin' with { domain, session, doing }.`;
+  let footer = `You are ${session}.${agentAsk} To ask or answer: brainctx_write({ tool: 'board_post', args: { domain: '${domain}', session: '${session}', text <=280, replyTo?, to? } }) (to: a session's label or an @handle); to say what you are doing: tool 'board_checkin' with { domain, session, doing }.`;
   if (isStart) footer += ` Before work another agent might also take (an issue, a file): tool 'board_claim' with { domain, session, key, doing? }; refused while someone holds it; released when this session ends.`;
   const max = isStart ? START_CAP_BYTES : CAP_BYTES;
   // Room is kept for the count line at its longest: every claim and
@@ -254,7 +254,7 @@ function postLine(p, now, max) {
 // session: it would be refused on every tick, and each refusal costs the CLI
 // its cached catalogue.
 function checkin(args, ms, stateFile, seen) {
-  const { out, refused } = runBrainlink(['brainlink_write', JSON.stringify({ tool: 'board_checkin', args: versioned(args) })], ms);
+  const { out, refused } = runBrainlink(['brainctx_write', JSON.stringify({ tool: 'board_checkin', args: versioned(args) })], ms);
   if (refused && stateFile) store(stateFile, { ...seen, disabled: refused });
   if (!out) return null;
   try {
