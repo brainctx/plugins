@@ -539,9 +539,9 @@ const BL_WRITE_CMD = new RegExp(`${AT_CMD}${BRAIN_TOOL_SRC}\\s+${BL_WRITE}\\b`);
 // "Brainlink" gives mcp__claude_ai_Brainlink__* (ugglr/brainlink#978).
 export const BRAIN_TOOL = new RegExp(BRAIN_TOOL_SRC, 'i');
 const BL_WRITE_TOOL = new RegExp(`^${BL_WRITE}$`);
-// A board post or check-in goes through brainlink_write but saves nothing
+// A board post or check-in goes through brainctx_write but saves nothing
 // durable, so it never silences the nudge. By MCP, `args.tool` says which
-// tool it fronts; by the CLI, the argument after `brainlink_write` does, read
+// tool it fronts; by the CLI, the argument after `brainctx_write` does, read
 // as the shell would read it (quotes, adjacent segments, escapes) and then as
 // JSON (its top-level `tool`), never by a word anywhere in the command. Such
 // a command is taken out before the test; any other write still counts.
