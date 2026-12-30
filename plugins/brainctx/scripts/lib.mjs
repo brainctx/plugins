@@ -42,9 +42,21 @@ const WINDOWS = process.platform === 'win32';
 const scriptOf = (cli) => join(dirname(cli), 'node_modules', 'brainctx', 'dist', 'index.js');
 const command = (cli) => (WINDOWS ? { file: process.execPath, first: [scriptOf(cli)] } : { file: cli, first: [] });
 
+// Where `brainctx setup` installs the command when `npm install -g` cannot put it
+// on the PATH (ugglr/brainlink#1370); on Windows npm has no `bin` folder.
+const XDG = process.env.XDG_CONFIG_HOME;
+const CLI_FOLDER = join(XDG && isAbsolute(XDG) ? XDG : join(homedir(), '.config'), 'brainctx', 'cli', WINDOWS ? '' : 'bin');
+// In the order looked in. The folder is newer than the old name, so never `brainlink` there;
+// a relative one (HOME unset to '') would be inside the project.
+const PLACES = [
+  ['brainctx', SAFE_DIRS],
+  ['brainctx', [CLI_FOLDER].filter(isAbsolute)],
+  ['brainlink', SAFE_DIRS],
+];
+
 function cliPath() {
-  for (const name of CLI_NAMES) {
-    for (const dir of SAFE_DIRS) {
+  for (const [name, dirs] of PLACES) {
+    for (const dir of dirs) {
       const p = join(dir, name);
       try {
         if (!statSync(p).isFile()) continue;
@@ -59,8 +71,20 @@ function cliPath() {
   return null;
 }
 
-// The name of the CLI found on PATH, for text that tells the agent a command to run.
-export const cliName = () => basename(cliPath() || CLI_NAMES[0]);
+// A path as one shell word. Windows: forward slashes, which Git Bash reads too.
+const quotedPath = (path) => {
+  const p = WINDOWS ? path.replaceAll('\\', '/') : path;
+  if (/^[\w@%+=:,./-]+$/.test(p)) return p;
+  return WINDOWS ? `"${p}"` : `'${p.replaceAll("'", "'\\''")}'`;
+};
+
+// What the agent is told to type: the name, or the whole path when the PATH would not find it.
+export function cliName() {
+  const cli = cliPath();
+  if (!cli) return CLI_NAMES[0];
+  const name = basename(cli);
+  return SAFE_DIRS.some((dir) => join(dir, name) === cli) ? name : quotedPath(cli);
+}
 
 // The CLI's line for a build older than its source (cli/src/stale.ts in
 // ugglr/brainlink) is detected by STALE_LINE; the hook words its own sentence,

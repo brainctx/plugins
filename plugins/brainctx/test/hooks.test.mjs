@@ -94,7 +94,7 @@ function env({ stub = true } = {}) {
       const r = spawnSync(process.execPath, [join(scripts, file), ...args], {
         input: typeof input === 'string' ? input : JSON.stringify(input),
         encoding: 'utf8',
-        env: { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(root, 'data'), ...extra },
+        env: { PATH: `${bin}:/usr/bin:/bin`, HOME: join(root, 'home'), CLAUDE_PLUGIN_DATA: join(root, 'data'), ...extra },
       });
       return { status: r.status, out: r.stdout, err: r.stderr };
     },
@@ -283,7 +283,7 @@ test('SessionStart: a brainlink in a relative PATH entry (a planted one) is neve
       cwd: e.root,
       input: JSON.stringify({ session_id: 's', cwd: e.root }),
       encoding: 'utf8',
-      env: { ...(PATH === undefined ? {} : { PATH }), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
+      env: { ...(PATH === undefined ? {} : { PATH }), HOME: join(e.root, 'home'), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
     });
     assert.equal(r.status, 0, String(PATH));
     assert.ok(!existsSync(join(e.root, 'ran')), String(PATH));
@@ -301,7 +301,7 @@ test('SessionStart: a non-executable or directory brainlink earlier in PATH is s
   const r = spawnSync(process.execPath, [join(scripts, 'session-start.mjs')], {
     input: JSON.stringify({ session_id: 's', cwd: e.root }),
     encoding: 'utf8',
-    env: { PATH: `${early}:${early2}:${join(e.root, 'bin')}:/usr/bin:/bin`, CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
+    env: { PATH: `${early}:${early2}:${join(e.root, 'bin')}:/usr/bin:/bin`, HOME: join(e.root, 'home'), CLAUDE_PLUGIN_DATA: join(e.root, 'data'), BRAINLINK_DOMAIN: 'acme' },
   });
   assert.match(ctx(r.stdout), /^brainctx get_started \(acme\), already called for you\./);
 });
@@ -319,7 +319,7 @@ function windowsEnv() {
   writeFileSync(join(dist, 'index.js'), STUB(process.execPath));
   const pre = join(e.root, 'windows.mjs');
   writeFileSync(pre, "Object.defineProperty(process, 'platform', { value: 'win32' });");
-  return { e, dist, extra: { PATH: bin, NODE_OPTIONS: `--import ${pathToFileURL(pre)}`, BRAINLINK_DOMAIN: 'acme' } };
+  return { e, dist, extra: { PATH: bin, HOME: join(e.root, 'home'), NODE_OPTIONS: `--import ${pathToFileURL(pre)}`, BRAINLINK_DOMAIN: 'acme' } };
 }
 
 test('Windows: SessionStart runs the script beside the npm launcher, without a shell', () => {
@@ -2359,4 +2359,106 @@ test('PreCompact: plain instructions with a domain, nothing without one or in Co
   assert.equal(hooks.PreCompact[0].matcher, undefined);
   assert.equal(hooks.PreCompact[0].hooks[0].timeout, 3);
   assert.match(hooks.PreCompact[0].hooks[0].command, /pre-compact\.mjs/);
+});
+
+// Where `brainctx setup` puts the command when `npm install -g` cannot (ugglr/brainlink#1370).
+const cliDir = (config) => join(config, 'brainctx', 'cli', 'bin');
+// A command whose headers and get_started say which copy ran.
+function plant(dir, from, name = 'brainctx') {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, name), `#!${process.execPath}\nconsole.log(JSON.stringify({ from: ${JSON.stringify(from)} }));\n`);
+  chmodSync(join(dir, name), 0o755);
+}
+const ranFrom = (r) => JSON.parse(r.out).from;
+const homeCli = (e) => cliDir(join(e.root, 'home', '.config'));
+// cliName() as a hook in that env would get it.
+function namedIn(extra) {
+  const code = `import { cliName } from ${JSON.stringify(String(pathToFileURL(join(scripts, 'lib.mjs'))))}; process.stdout.write(cliName());`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', env: extra });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout;
+}
+
+test('CLI folder: a command only there gives SessionStart its entry and mcp-headers its header', () => {
+  const e = env({ stub: false });
+  const dir = homeCli(e);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'brainctx'), STUB(process.execPath));
+  chmodSync(join(dir, 'brainctx'), 0o755);
+  assert.match(ctx(e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme' }).out), /rules for acme/);
+  assert.equal(JSON.parse(headers(e).out).Authorization, 'Bearer SECRET');
+});
+
+test('CLI folder: under an absolute XDG_CONFIG_HOME when that is set', () => {
+  const e = env({ stub: false });
+  plant(cliDir(join(e.root, 'xdg')), 'xdg');
+  plant(homeCli(e), 'home');
+  assert.equal(ranFrom(headers(e, { XDG_CONFIG_HOME: join(e.root, 'xdg') })), 'xdg');
+});
+
+test('CLI folder: brainctx on PATH wins over it, and it wins over an old brainlink on PATH', () => {
+  const e = env({ stub: false });
+  const bin = join(e.root, 'bin');
+  plant(bin, 'old', 'brainlink');
+  plant(homeCli(e), 'folder');
+  assert.equal(ranFrom(headers(e)), 'folder');
+  plant(bin, 'path');
+  assert.equal(ranFrom(headers(e)), 'path');
+});
+
+test('CLI folder: a relative XDG_CONFIG_HOME or HOME never leads into the working directory', () => {
+  const e = env({ stub: false });
+  plant(cliDir(join(e.root, 'rel')), 'planted');
+  plant(cliDir(join(e.root, '.config')), 'planted');
+  const run = (extra) => spawnSync(process.execPath, [join(scripts, 'mcp-headers.mjs')], {
+    cwd: e.root,
+    encoding: 'utf8',
+    env: { PATH: join(e.root, 'bin'), HOME: join(e.root, 'home'), ...extra },
+  }).stdout;
+  assert.equal(run({ XDG_CONFIG_HOME: 'rel' }), '{}');
+  assert.equal(run({ HOME: '' }), '{}');
+  plant(homeCli(e), 'home');
+  assert.equal(JSON.parse(run({ XDG_CONFIG_HOME: 'rel' })).from, 'home');
+});
+
+test('CLI folder: brainlink there is never run, and with neither the name stays brainctx', () => {
+  const e = env({ stub: false });
+  plant(homeCli(e), 'old', 'brainlink');
+  assert.equal(headers(e).out, '{}');
+  assert.equal(namedIn({ PATH: join(e.root, 'bin'), HOME: join(e.root, 'home') }), 'brainctx');
+});
+
+test('cliName: from the folder it is a path a shell can run, quoted when it must be; on PATH it is the bare name', () => {
+  for (const config of ['plain', "with space's $HOME"]) {
+    const e = env({ stub: false });
+    const dir = cliDir(join(e.root, config));
+    plant(dir, config);
+    const extra = { PATH: `${join(e.root, 'bin')}:/usr/bin:/bin`, HOME: join(e.root, 'home'), XDG_CONFIG_HOME: join(e.root, config) };
+    const name = namedIn(extra);
+    if (config === 'plain') assert.equal(name, join(dir, 'brainctx'));
+    const r = spawnSync('/bin/sh', ['-c', name], { encoding: 'utf8', env: extra });
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).from, config);
+    assert.equal(namedIn({ ...extra, PATH: `${dir}:${extra.PATH}` }), 'brainctx');
+  }
+});
+
+test('fitView: the last line names a long quoted path whole and stays within the cap', () => {
+  const cli = `'/${'long folder/'.repeat(80)}brainctx'`;
+  const view = { workingDomain: { rules: ['r'] } };
+  for (let i = 0; i < 60; i++) view[`section-${i}`] = 'x'.repeat(300);
+  const text = fitView(view, 'acme', 'h', SESSION_CAP_BYTES, undefined, cli);
+  assert.ok(Buffer.byteLength(text) <= SESSION_CAP_BYTES);
+  assert.ok(text.split('\n').at(-1).includes(`run \`${cli} get_started --domain acme\``));
+});
+
+test('Windows: the command in the CLI folder, npm\'s global layout there, is run and named by its path', () => {
+  const { e, extra } = windowsEnv();
+  const folder = join(e.root, 'home', 'Carl W', 'brainctx', 'cli');
+  cpSync(join(e.root, 'bin'), folder, { recursive: true });
+  rmSync(join(e.root, 'bin'), { recursive: true });
+  const env2 = { ...extra, XDG_CONFIG_HOME: join(e.root, 'home', 'Carl W') };
+  const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, env2);
+  assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
+  assert.equal(namedIn(env2), `"${join(folder, 'brainctx')}"`);
 });
