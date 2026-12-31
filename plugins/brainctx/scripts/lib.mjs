@@ -196,8 +196,8 @@ export function capBytes(text, max) {
 // and above checkpoints so its short form survives a tight limit.
 // A cut ends with cutNote, which names the sections left out.
 const RULE_SETS = [
-  ['workingDomain.rules', 'binding here; they win over you.rules on conflict'],
-  ['you.rules', 'binding in every domain'],
+  ['workingSpace.rules', 'binding here; they win over you.rules on conflict'],
+  ['you.rules', 'binding in every space'],
 ];
 // Listing proposed rules marks them shown to the user, which unlocks the confirm:
 // their lines are joined into one section, `proposedRules`, kept or cut whole.
@@ -206,29 +206,29 @@ const NEXT = [
   'inbox',
   'inboxHint',
   'proposedRules',
-  'workingDomain.team',
-  'workingDomain.pickUpHere',
-  'workingDomain.openThreads',
-  'workingDomain.projects',
-  'workingDomain.staleProjects',
+  'workingSpace.team',
+  'workingSpace.pickUpHere',
+  'workingSpace.openThreads',
+  'workingSpace.projects',
+  'workingSpace.staleProjects',
   'you.map',
-  'workingDomain.pointers',
-  'workingDomain.checkpoints',
+  'workingSpace.pointers',
+  'workingSpace.checkpoints',
   'skills',
   'fromSubagents',
-  'workingDomain.lastWrite',
+  'workingSpace.lastWrite',
   'guidance',
-  'workingDomain.alsoLeftOff',
+  'workingSpace.alsoLeftOff',
 ];
 
 // get_started as the agent should call it: with this session's label, if any.
-export const getStartedCall = (domain, agent) => `get_started({ domain: '${domain}'${agent ? `, agent: '${agent}'` : ''} })`;
+export const getStartedCall = (domain, agent) => `get_started({ space: '${domain}'${agent ? `, agent: '${agent}'` : ''} })`;
 
 // Names beyond NAMES_MAX bytes are replaced by a count, so the note stays small
 // enough for any hook to carry.
 const NAMES_MAX = 400;
 const cutNote = (domain, rules, names, agent, cli) => {
-  const call = `${getStartedCall(domain, agent)} (no brainctx tools: run \`${cli} get_started --domain ${domain}${agent ? ` --agent ${agent}` : ''}\`)`;
+  const call = `${getStartedCall(domain, agent)} (no brainctx tools: run \`${cli} get_started --space ${domain}${agent ? ` --agent ${agent}` : ''}\`)`;
   const list = names.join(', ');
   const named = Buffer.byteLength(list) <= NAMES_MAX;
   const n = names.length;
@@ -238,16 +238,16 @@ const cutNote = (domain, rules, names, agent, cli) => {
 };
 
 // Bookkeeping of the reply itself, not context: never shown, never named as
-// left out. The header names the domain and the rule headings the precedence.
+// left out. The header names the space and the rule headings the precedence.
 const META = new Set([
   'you.rulesTotal',
   'you.rulesPrecedence',
-  'workingDomain.slug',
-  'workingDomain.name',
-  'workingDomain.rulesTotal',
-  'workingDomain.rulesPrecedence',
-  'workingDomain.topGoalsTotal',
-  'workingDomain.hint',
+  'workingSpace.slug',
+  'workingSpace.name',
+  'workingSpace.rulesTotal',
+  'workingSpace.rulesPrecedence',
+  'workingSpace.topGoalsTotal',
+  'workingSpace.hint',
   'enteredAt',
   'since',
   'includeHint',
@@ -275,7 +275,7 @@ export const liveRules = (rules) =>
 
 // Checkpoints and skills that do not fit whole keep their slugs: a slug says
 // when to pull its page, at a fraction of the bytes. Null when there are no slugs to keep.
-const SLUGS_ONLY = new Set(['workingDomain.checkpoints', 'skills']);
+const SLUGS_ONLY = new Set(['workingSpace.checkpoints', 'skills']);
 const slugsLine = (name, items) =>
   SLUGS_ONLY.has(name) && Array.isArray(items) && items.every((i) => typeof i?.slug === 'string')
     ? `${name} (triggers were cut to fit the hook limit; get_page one before the work its name describes): ${JSON.stringify(items.map((i) => i.slug))}`
@@ -296,7 +296,7 @@ export function fitView(view, domain, header, max, agent, cli = CLI_NAME) {
   const sections = new Map();
   const add = (name, value) => META.has(name) || sections.set(name, value);
   for (const [k, v] of Object.entries(view)) {
-    if ((k === 'you' || k === 'workingDomain') && v && typeof v === 'object') {
+    if ((k === 'you' || k === 'workingSpace') && v && typeof v === 'object') {
       for (const [s, sv] of Object.entries(v)) add(`${k}.${s}`, sv);
     } else add(k, v);
   }
@@ -368,14 +368,14 @@ export function emit(eventName, text, max) {
   );
 }
 
-// BRAINCTX_DOMAIN (else BRAINLINK_DOMAIN), else the first line of the nearest
+// BRAINCTX_SPACE (else the old BRAINCTX_DOMAIN, BRAINLINK_DOMAIN), else the first line of the nearest
 // `.brainctx` (else `.brainlink`) file at or above cwd.
 // state: 'set' (domain is the slug), 'invalid' (a non-slug), 'none' (an empty
 // domain file: the user said this project has no domain) or 'absent'.
 export function domainState(cwd) {
   const ok = (s) => /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(s);
   const read = (v) => (v === '' ? { state: 'none' } : ok(v) ? { state: 'set', domain: v } : { state: 'invalid' });
-  const env = (process.env.BRAINCTX_DOMAIN || process.env.BRAINLINK_DOMAIN || '').trim();
+  const env = (process.env.BRAINCTX_SPACE || process.env.BRAINCTX_DOMAIN || process.env.BRAINLINK_DOMAIN || '').trim();
   if (env) return read(env);
   let dir = cwd || process.cwd();
   for (let i = 0; i < 40; i++) {

@@ -312,7 +312,7 @@ def _sync(url, key, domain, agent, home, budget_s, clock) -> None:
         left = deadline - clock()
         if left <= 0.1:
             raise _OutOfTime()
-        return client.call_tool(url, key, name, {**args, "domain": domain}, timeout=left)
+        return client.call_tool(url, key, name, {**args, "space": domain}, timeout=left)
 
     def save():
         """Our records and key, plus only the notices added since the last save, on top of

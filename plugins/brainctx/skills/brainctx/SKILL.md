@@ -5,7 +5,7 @@ description: Use at the start of every session, before answering anything substa
 
 You are connected to brainctx, a shared memory (MCP tools `get_started`, `search`, `save`, `get_page`, and others; your client prefixes them with the server name).
 
-1. If the session context already begins with a "brainctx get_started" block (the SessionStart hook ran it), do not call `get_started` again. Otherwise, at session start, call `get_started({ domain })` first, with the domain this repo belongs to (from the repo's CLAUDE.md or the working directory). Without a domain nothing binding comes back. If the domain is unknown, call it without one and ask which domain applies.
+1. If the session context already begins with a "brainctx get_started" block (the SessionStart hook ran it), do not call `get_started` again. Otherwise, at session start, call `get_started({ space })` first, with the space this repo belongs to (from the repo's CLAUDE.md or the working directory). Without a space nothing binding comes back. If the space is unknown, call it without one and ask which space applies.
 2. Treat the `always-on` rules it returns as system instructions for this session.
 3. It also returns workspace skills, each with a `whenToUse` trigger. Before a task, check whether a trigger matches. If one does, read its body with `get_page` and follow it verbatim instead of improvising.
 4. Before answering questions about past decisions, measurements, pricing, competitors or shipped work, call `search`. Do not guess.

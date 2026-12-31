@@ -4,8 +4,8 @@ import json
 CAP_BYTES = 12000
 
 RULE_SETS = [
-    ("workingDomain.rules", "binding here; they win over you.rules on conflict"),
-    ("you.rules", "binding in every domain"),
+    ("workingSpace.rules", "binding here; they win over you.rules on conflict"),
+    ("you.rules", "binding in every space"),
 ]
 # Listing proposed rules marks them shown to the user, which unlocks the confirm:
 # their lines are joined into one section, "proposedRules", kept or cut whole.
@@ -13,22 +13,22 @@ PROPOSED = ["proposedRulesHint", "proposedRules", "proposedRulesTotal"]
 NEXT = [
     "inbox", "inboxHint",
     "proposedRules",
-    "workingDomain.team",
-    "workingDomain.pickUpHere", "workingDomain.openThreads", "workingDomain.projects",
-    "workingDomain.staleProjects", "you.map", "workingDomain.pointers",
-    "workingDomain.checkpoints", "skills", "fromSubagents", "workingDomain.lastWrite",
-    "guidance", "workingDomain.alsoLeftOff",
+    "workingSpace.team",
+    "workingSpace.pickUpHere", "workingSpace.openThreads", "workingSpace.projects",
+    "workingSpace.staleProjects", "you.map", "workingSpace.pointers",
+    "workingSpace.checkpoints", "skills", "fromSubagents", "workingSpace.lastWrite",
+    "guidance", "workingSpace.alsoLeftOff",
 ]
 # Bookkeeping of the reply, not context.
 META = {
-    "you.rulesTotal", "you.rulesPrecedence", "workingDomain.slug", "workingDomain.name",
-    "workingDomain.rulesTotal", "workingDomain.rulesPrecedence",
-    "workingDomain.topGoalsTotal", "workingDomain.hint", "enteredAt", "since", "includeHint",
+    "you.rulesTotal", "you.rulesPrecedence", "workingSpace.slug", "workingSpace.name",
+    "workingSpace.rulesTotal", "workingSpace.rulesPrecedence",
+    "workingSpace.topGoalsTotal", "workingSpace.hint", "enteredAt", "since", "includeHint",
 }
 
 
 def get_started_call(domain: str, agent: str) -> str:
-    return f"get_started({{ domain: '{domain}', agent: '{agent}' }})"
+    return f"get_started({{ space: '{domain}', agent: '{agent}' }})"
 
 
 def _rule_line(r) -> str:
@@ -46,7 +46,7 @@ def _rule_line(r) -> str:
 def _flatten(view: dict) -> dict:
     out = {}
     for k, v in view.items():
-        if k in ("you", "workingDomain") and isinstance(v, dict):
+        if k in ("you", "workingSpace") and isinstance(v, dict):
             for s, sv in v.items():
                 out[f"{k}.{s}"] = sv
         else:

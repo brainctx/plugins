@@ -23,7 +23,7 @@ if (mode === 'hang') { require('child_process').spawnSync('sleep', ['30']); }
 const arg = (n) => { const i = a.indexOf(n); return i < 0 ? undefined : a[i + 1]; };
 const out = (o) => console.log(JSON.stringify(o));
 if (a[0] === 'mcp-headers') process.env.STUB_RAW ? console.log(process.env.STUB_RAW) : out({ Authorization: 'Bearer SECRET', 'x-url': process.env.CLAUDE_CODE_MCP_SERVER_URL || '' });
-if (a[0] === 'get_started') console.log('rules for ' + arg('--domain'));
+if (a[0] === 'get_started') console.log(process.env.STUB_VIEW || 'rules for ' + arg('--space'));
 if (a[0] === 'brainctx_write' && mode === 'boardempty') out({ now: '2026-12-04T12:00:00.000Z', next: '2026-12-04T12:00:00.000Z', sessions: [], posts: [], note: 'n' });
 if (a[0] === 'brainctx_write' && mode === 'boardro') { console.error(JSON.stringify({ error: 'read-only key', status: 403, code: 'key_read_only' })); process.exit(1); }
 if (a[0] === 'brainctx_write' && mode === 'board404') { console.error(JSON.stringify({ message: "Context 'acme' not found", statusCode: 404 })); process.exit(1); }
@@ -52,7 +52,7 @@ if (a[0] === 'list_tags') {
 if (a[0] === 'search') {
   const tags = a.flatMap((x, i) => (a[i - 1] === '--tags' ? [x] : []));
   if (tags.includes('error-fix')) {
-    if (a.includes('--domain') || a.includes('--q')) process.exit(2); // a browse of the whole brain only
+    if (a.includes('--space') || a.includes('--q')) process.exit(2); // a browse of the whole brain only
     if (mode === 'nofixes') { out({ items: [] }); process.exit(0); }
     out({ items: [
       { slug: 'zsh-equals', createdAt: '2026-11-30T10:00:00Z', content: 'zsh prints \`zsh: = not found\` for a bare =; quote it.' },
@@ -132,7 +132,7 @@ test('SessionStart: a stale CLI build is said in the hook\'s own words; no stder
   assert.doesNotMatch(stale, /debug noise|from the server|\/x\/cli|SECRET|\u0007|run this/);
   // A failed call still warns: a stale build may be why it failed.
   const failed = ctx(e.run('session-start.mjs', input, { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'stalefail' }).out);
-  assert.match(failed, /call get_started\(\{ domain: 'acme', agent: '[^']+\/s1' \}\)/);
+  assert.match(failed, /call get_started\(\{ space: 'acme', agent: '[^']+\/s1' \}\)/);
   assert.ok(failed.endsWith(line));
   // The rebuild command names the checkout the CLI on disk sits in, when it
   // sits in one (`<checkout>/dist/index.js` beside `<checkout>/src`).
@@ -177,7 +177,7 @@ test('SessionStart: domain from .brainlink file; a no-domain hint when absent', 
   const bare = env();
   const r = bare.run('session-start.mjs', { session_id: 's', cwd: bare.root });
   assert.equal(r.status, 0);
-  assert.match(ctx(r.out), /^brainctx: If this project belongs to a brainctx domain: call get_started without a domain for the map, propose a slug to the user \(none is a valid answer\), and only after they confirm write it to \.brainctx/);
+  assert.match(ctx(r.out), /^brainctx: If this project belongs to a brainctx space: call get_started without a space for the map, propose a slug to the user \(none is a valid answer\), and only after they confirm write it to \.brainctx/);
 });
 
 test('SessionStart: an empty .brainlink means none and emits nothing', () => {
@@ -192,7 +192,7 @@ test('SessionStart: a non-slug .brainlink gets one line saying so', () => {
   const e = env();
   writeFileSync(join(e.root, '.brainlink'), 'not a slug!\n');
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root });
-  assert.match(ctx(r.out), /not a domain slug/);
+  assert.match(ctx(r.out), /not a space slug/);
   assert.doesNotMatch(r.out, /rules for/);
 });
 
@@ -216,7 +216,7 @@ test('SessionStart: a .brainlink above the repo root is ignored', () => {
   const r = e.run('session-start.mjs', { session_id: 's', cwd: repo });
   assert.equal(r.status, 0);
   assert.doesNotMatch(r.out, /outerdom/);
-  assert.match(ctx(r.out), /If this project belongs to a brainctx domain/);
+  assert.match(ctx(r.out), /If this project belongs to a brainctx space/);
 });
 
 test('SessionStart: caches when-<tool> memories (list_tags --prefix when-, one search), private modes (#714)', () => {
@@ -232,7 +232,7 @@ test('SessionStart: caches when-<tool> memories (list_tags --prefix when-, one s
   assert.equal(statSync(cacheFile(e, 's2')).mode & 0o777, 0o600);
   assert.equal(statSync(e.data).mode & 0o777, 0o700);
   const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(calls.filter((c) => c[0] === 'list_tags'), [['list_tags', '--domain', 'acme', '--prefix', 'when-', '--limit', '500']]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'list_tags'), [['list_tags', '--space', 'acme', '--prefix', 'when-', '--limit', '500']]);
   const searches = calls.filter((c) => c[0] === 'search' && !c.includes('error-fix'));
   assert.equal(searches.length, 1);
   // A tag outside [a-z0-9-] is not a trigger the server could have stored.
@@ -244,7 +244,7 @@ test('SessionStart: no when- tags, no search and no triggers file (#714)', () =>
   const log = join(e.root, 'log');
   e.run('session-start.mjs', { session_id: 's4', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'notriggers', STUB_LOG: log });
   const calls = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(calls.filter((c) => c[0] === 'list_tags'), [['list_tags', '--domain', 'acme', '--prefix', 'when-', '--limit', '500']]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'list_tags'), [['list_tags', '--space', 'acme', '--prefix', 'when-', '--limit', '500']]);
   assert.equal(calls.filter((c) => c[0] === 'search' && !c.includes('error-fix')).length, 0);
   assert.ok(!existsSync(cacheFile(e, 's4')));
 });
@@ -268,7 +268,7 @@ test('SessionStart: a hung CLI is killed; the run ends well inside the hook time
   const t0 = Date.now();
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'hang', BRAINLINK_HOOK_TIMEOUT_MS: '300' });
   assert.equal(r.status, 0);
-  assert.match(ctx(r.out), /^brainctx \(acme\): call get_started\(\{ domain: 'acme', agent: '[^']+\/s' \}\)/);
+  assert.match(ctx(r.out), /^brainctx \(acme\): call get_started\(\{ space: 'acme', agent: '[^']+\/s' \}\)/);
   assert.ok(Date.now() - t0 < 5000);
 });
 
@@ -363,7 +363,7 @@ test('every hook fails open: missing CLI or CLI failure leaves one get_started l
     const r = e.run('session-start.mjs', { session_id: 's', cwd: '/' }, { BRAINLINK_DOMAIN: 'acme', ...extra });
     assert.equal(r.status, 0);
     assert.equal(ctx(r.out).split('\n').length, 1);
-    assert.match(ctx(r.out), /call get_started\(\{ domain: 'acme', agent: '[^']+\/s' \}\)/);
+    assert.match(ctx(r.out), /call get_started\(\{ space: 'acme', agent: '[^']+\/s' \}\)/);
   }
   for (const script of ['session-start.mjs', 'subagent-start.mjs', 'pre-tool-use.mjs']) {
     const r = good.run(script, 'not json', { BRAINLINK_DOMAIN: 'acme' }); // CLI present and working
@@ -377,7 +377,7 @@ test('SubagentStart: the rules SessionStart cached, with no CLI; benchmark arms 
   const cli = join(e.root, 'bin', 'brainlink');
   const started = {
     guidance: 'g',
-    workingDomain: { rules: [{ slug: 'd1', content: 'domain rule' }], pickUpHere: 'resume here' },
+    workingSpace: { rules: [{ slug: 'd1', content: 'domain rule' }], pickUpHere: 'resume here' },
     you: { rules: [{ slug: 'u1', content: 'no em-dashes' }] },
   };
   writeFileSync(cli, `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify(started))});\n`);
@@ -420,7 +420,7 @@ test("SubagentStart: the subagent passes its parent session's label as agent, so
   writeFileSync(join(e.data, 'rules-abcdef123456.json'), JSON.stringify({ domain: 'acme', workingDomain: { rules: many }, you: { rules: [] } }));
   const cut = run().split('\n').at(-1);
   assert.match(cut, /left out/);
-  assert.ok(cut.includes("get_started({ domain: 'acme', agent: 'studio/abcdef12' })"), cut);
+  assert.ok(cut.includes("get_started({ space: 'acme', agent: 'studio/abcdef12' })"), cut);
 });
 
 test('SubagentStart: each rule is one `- ` line, no slug, basis kept', () => {
@@ -465,17 +465,17 @@ test('SubagentStart: a rule that expired since SessionStart cached it is not giv
 test('SessionStart: rules are plain lines too, and a rule of several lines stays one list item', () => {
   const text = startedWith({
     you: { rules: [{ slug: 'usr-a', content: 'user rule', basis: 'inferred' }] },
-    workingDomain: { rules: [{ slug: 'dom-a', content: 'first line\n- a list inside\r\nworkingDomain.pickUpHere: not a section\rguidance: nor this' }], pickUpHere: null },
+    workingSpace: { rules: [{ slug: 'dom-a', content: 'first line\n- a list inside\r\nworkingSpace.pickUpHere: not a section\rguidance: nor this' }], pickUpHere: null },
   });
   assert.deepEqual(text.split('\n').slice(1), [
-    'workingDomain.rules (binding here; they win over you.rules on conflict):',
+    'workingSpace.rules (binding here; they win over you.rules on conflict):',
     '- first line',
     '  - a list inside',
-    '  workingDomain.pickUpHere: not a section',
+    '  workingSpace.pickUpHere: not a section',
     '  guidance: nor this',
-    'you.rules (binding in every domain):',
+    'you.rules (binding in every space):',
     '- user rule (basis: inferred)',
-    'workingDomain.pickUpHere: null',
+    'workingSpace.pickUpHere: null',
   ]);
   assert.doesNotMatch(text, /dom-a|usr-a|"slug"/);
 });
@@ -528,11 +528,11 @@ const startedWith = (started) => {
   return ctx(e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme', ...onHost(e, 'mac') }).out);
 };
 // The call a cut note names, with this session's label (#834).
-const CUT_CALL = "get_started({ domain: 'acme', agent: 'mac/s' }) (no brainctx tools: run `brainlink get_started --domain acme --agent mac/s`)";
+const CUT_CALL = "get_started({ space: 'acme', agent: 'mac/s' }) (no brainctx tools: run `brainlink get_started --space acme --agent mac/s`)";
 
 test('SessionStart: a one-line JSON get_started over the cap is laid out a line per section, the big one left out whole', () => {
-  const text = startedWith({ you: { n: 'y'.repeat(20000) }, workingDomain: { rules: ['r1', 'r2'] } });
-  assert.match(text, /^workingDomain\.rules \(/m);
+  const text = startedWith({ you: { n: 'y'.repeat(20000) }, workingSpace: { rules: ['r1', 'r2'] } });
+  assert.match(text, /^workingSpace\.rules \(/m);
   assert.match(text, /^"r1"$/m);
   assert.doesNotMatch(text, /yyy/);
   assert.equal(text.split('\n').at(-1), `[brainctx: left out to fit the hook limit: you.n. ${CUT_CALL} returns them.]`);
@@ -543,7 +543,7 @@ test('SessionStart: domain rules, then user rules, then the resume point and pro
   const started = {
     guidance: 'g',
     you: { facts: 'f'.repeat(6000), rules: ['user-rule'] },
-    workingDomain: { rules: ['domain-rule'], pickUpHere: 'p'.repeat(6000), projects: 'x'.repeat(6000) },
+    workingSpace: { rules: ['domain-rule'], pickUpHere: 'p'.repeat(6000), projects: 'x'.repeat(6000) },
     fromSubagents: [{ handoff: 'h', slugs: ['sub-save'], total: 1 }],
   };
   const text = startedWith(started);
@@ -551,7 +551,7 @@ test('SessionStart: domain rules, then user rules, then the resume point and pro
   assert.ok(at('domain-rule') > 0 && at('domain-rule') < at('user-rule'));
   assert.ok(at('user-rule') < at('ppp') && at('ppp') < at('sub-save'));
   assert.doesNotMatch(text, /xxx|fff/);
-  assert.match(text.split('\n').at(-1), /^\[brainctx: left out to fit the hook limit: workingDomain\.projects, you\.facts\./);
+  assert.match(text.split('\n').at(-1), /^\[brainctx: left out to fit the hook limit: workingSpace\.projects, you\.facts\./);
 });
 
 test('SessionStart: a warmhand-sized view keeps every domain rule, whole user rules as fit, and counts the rest', () => {
@@ -560,7 +560,7 @@ test('SessionStart: a warmhand-sized view keeps every domain rule, whole user ru
   const started = {
     guidance: 'g'.repeat(600),
     you: { email: 'a@b.c', rules: Array.from({ length: 6 }, (_, i) => rule(`usr-${i}`)) },
-    workingDomain: {
+    workingSpace: {
       rules: Array.from({ length: 20 }, (_, i) => rule(`dom-${i}`)),
       openThreads: [{ slug: 'open-q', question: 'Why?' }],
       pickUpHere: { slug: 'last', content: 'p'.repeat(1300) },
@@ -570,21 +570,21 @@ test('SessionStart: a warmhand-sized view keeps every domain rule, whole user ru
   assert.ok(Buffer.byteLength(text) <= 9500);
   const lines = text.split('\n');
   const kept = lines.filter((l) => l.startsWith('- ')).map((l) => l.slice(2).split(' ')[0]);
-  const all = [...started.workingDomain.rules, ...started.you.rules].map((r) => r.slug);
+  const all = [...started.workingSpace.rules, ...started.you.rules].map((r) => r.slug);
   assert.deepEqual(kept, all.slice(0, kept.length));
   assert.ok(kept.includes('dom-19') && kept.length < all.length);
   // Small sections fill what a left-out rule could not use; rules still outrank the resume point.
-  assert.match(text, /^workingDomain\.openThreads: /m);
+  assert.match(text, /^workingSpace\.openThreads: /m);
   const left = all.length - kept.length;
   assert.equal(
     lines.at(-1),
-    `[brainctx: ${left} binding rules were left out to fit the hook limit. Call ${CUT_CALL} now to read them, and follow them before acting. Also left out: workingDomain.pickUpHere, guidance.]`,
+    `[brainctx: ${left} binding rules were left out to fit the hook limit. Call ${CUT_CALL} now to read them, and follow them before acting. Also left out: workingSpace.pickUpHere, guidance.]`,
   );
 });
 
 test('SessionStart: a note naming 40 long sections still fits within max, and keeps as many rules as the room allows', () => {
   const rule = (s) => ({ slug: s, content: `${s} says ${'z'.repeat(380 - s.length)}` });
-  const started = { workingDomain: { rules: Array.from({ length: 15 }, (_, i) => rule(`dom-${i}`)) }, you: { rules: Array.from({ length: 6 }, (_, i) => rule(`usr-${i}`)) } };
+  const started = { workingSpace: { rules: Array.from({ length: 15 }, (_, i) => rule(`dom-${i}`)) }, you: { rules: Array.from({ length: 6 }, (_, i) => rule(`usr-${i}`)) } };
   for (let i = 0; i < 40; i++) started[`a-section-with-a-rather-long-name-${i}`] = 'x'.repeat(10000);
   const text = startedWith(started);
   assert.ok(Buffer.byteLength(text) <= 9500);
@@ -595,12 +595,12 @@ test('SessionStart: a note naming 40 long sections still fits within max, and ke
 });
 
 test('fitView: 300 long section names never push the note past max; it counts them instead', () => {
-  const view = { workingDomain: { rules: ['r1'] }, you: { rules: ['u1'] } };
+  const view = { workingSpace: { rules: ['r1'] }, you: { rules: ['u1'] } };
   for (let i = 0; i < 300; i++) view[`a-section-with-a-rather-long-name-${i}`] = 'x'.repeat(500);
   for (const max of [3000, 9500]) {
     const text = fitView(view, 'acme', 'HEADER', max);
     assert.ok(Buffer.byteLength(text) <= max);
-    assert.ok(text.startsWith('HEADER\nworkingDomain.rules ('));
+    assert.ok(text.startsWith('HEADER\nworkingSpace.rules ('));
     assert.match(text, /^"r1"$/m);
     assert.match(text, /^"u1"$/m);
     const last = text.split('\n').at(-1);
@@ -613,11 +613,11 @@ test('fitView: a rule heading that does not fit takes its rules with it', () => 
   // A section too big for any budget forces the cut pass. There, the domain
   // rule leaves 30 bytes: room for the user rule's line, not its heading.
   const header = 'h';
-  const title = 'workingDomain.rules (binding here; they win over you.rules on conflict):';
-  const note = (rules) => `[brainctx: ${rules} binding rule${rules === 1 ? ' was' : 's were'} left out to fit the hook limit. Call get_started({ domain: 'acme' }) (no brainctx tools: run \`brainctx get_started --domain acme\`) now to read them, and follow them before acting. Also left out: big.]`;
+  const title = 'workingSpace.rules (binding here; they win over you.rules on conflict):';
+  const note = (rules) => `[brainctx: ${rules} binding rule${rules === 1 ? ' was' : 's were'} left out to fit the hook limit. Call get_started({ space: 'acme' }) (no brainctx tools: run \`brainctx get_started --space acme\`) now to read them, and follow them before acting. Also left out: big.]`;
   const left = 9500 - Buffer.byteLength(note(2)) - 1 - 2 - (title.length + 1) - 30;
   const content = 'z'.repeat(left - 1 - '- '.length);
-  const view = { workingDomain: { rules: [{ slug: 'd', content }, { slug: 'd2', content: 'z'.repeat(2000) }] }, you: { rules: [{ slug: 'u', content: 'c' }] }, big: 'x'.repeat(10000) };
+  const view = { workingSpace: { rules: [{ slug: 'd', content }, { slug: 'd2', content: 'z'.repeat(2000) }] }, you: { rules: [{ slug: 'u', content: 'c' }] }, big: 'x'.repeat(10000) };
   const text = fitView(view, 'acme', header, 9500);
   const lines = text.split('\n');
   assert.ok(lines.includes(`- ${content}`));
@@ -631,36 +631,36 @@ test('SessionStart: the resume point (pickUpHere) outranks small low-value secti
   const started = {
     guidance: 'g',
     you: { profile: 'y'.repeat(8000), rules: ['user-rule'] },
-    workingDomain: {
+    workingSpace: {
       rules: ['domain-rule'],
       pickUpHere: { slug: 'resume', content: 'p'.repeat(2500) },
       topGoals: 't'.repeat(8000),
       openThreads: [{ slug: 'open-q', question: 'Why?' }],
     },
-    otherDomains: ['a', 'b'],
+    otherSpaces: ['a', 'b'],
   };
   const text = startedWith(started);
-  assert.match(text, /^workingDomain\.pickUpHere: /m);
-  assert.match(text, /^workingDomain\.openThreads: /m);
-  assert.match(text, /^otherDomains: /m);
+  assert.match(text, /^workingSpace\.pickUpHere: /m);
+  assert.match(text, /^workingSpace\.openThreads: /m);
+  assert.match(text, /^otherSpaces: /m);
   assert.doesNotMatch(text, /yyy|ttt/);
   assert.equal(
     text.split('\n').at(-1),
-    `[brainctx: left out to fit the hook limit: you.profile, workingDomain.topGoals. ${CUT_CALL} returns them.]`,
+    `[brainctx: left out to fit the hook limit: you.profile, workingSpace.topGoals. ${CUT_CALL} returns them.]`,
   );
   assert.ok(Buffer.byteLength(text) <= 9500);
 });
 
 test('fitView: order after the rules, a many-name note never overflows max', () => {
   const view = {
-    workingDomain: { rules: ['r'], alsoLeftOff: 'a', lastWrite: 'l', checkpoints: 'c', pickUpHere: 'p', openThreads: 'o' },
+    workingSpace: { rules: ['r'], alsoLeftOff: 'a', lastWrite: 'l', checkpoints: 'c', pickUpHere: 'p', openThreads: 'o' },
     guidance: 'g',
     skills: 's',
     extra: 'e',
   };
   const whole = fitView(view, 'acme', 'h', 9500).split('\n').map((l) => l.split(':')[0]);
-  assert.deepEqual(whole.slice(4), ['workingDomain.pickUpHere', 'workingDomain.openThreads', 'workingDomain.checkpoints', 'skills', 'workingDomain.lastWrite', 'guidance', 'workingDomain.alsoLeftOff', 'extra']);
-  const big = { workingDomain: { rules: ['r'] } };
+  assert.deepEqual(whole.slice(4), ['workingSpace.pickUpHere', 'workingSpace.openThreads', 'workingSpace.checkpoints', 'skills', 'workingSpace.lastWrite', 'guidance', 'workingSpace.alsoLeftOff', 'extra']);
+  const big = { workingSpace: { rules: ['r'] } };
   for (let i = 0; i < 60; i++) big[`section-${i}`] = 'x'.repeat(300);
   for (const max of [1200, 2000, 5000, 9500]) {
     const text = fitView(big, 'acme', 'h', max);
@@ -668,7 +668,7 @@ test('fitView: order after the rules, a many-name note never overflows max', () 
     const kept = new Set(text.split('\n').filter((l) => l.startsWith('section-')).map((l) => l.split(':')[0]));
     const m = text.split('\n').at(-1).match(/limit: (.*)\. get_started/);
     const named = m ? m[1].split(', ') : Object.keys(big).filter((k) => k.startsWith('section-') && !kept.has(k)); // a long list is counted, not named
-    assert.deepEqual([...kept, ...named].sort(), Object.keys(big).filter((k) => k !== 'workingDomain').sort());
+    assert.deepEqual([...kept, ...named].sort(), Object.keys(big).filter((k) => k !== 'workingSpace').sort());
   }
 });
 
@@ -677,7 +677,7 @@ const CHECKPOINT_SLUGS = ['create-warmhand-github-issue', 'quick-search-benchmar
 const warmhandView = (pickUp) => ({
   guidance: 'g'.repeat(380),
   you: { rules: Array.from({ length: 6 }, (_, i) => ({ slug: `you-${i}`, content: `You rule ${i}: ${'u'.repeat(200)}` })) },
-  workingDomain: {
+  workingSpace: {
     rules: Array.from({ length: 12 }, (_, i) => ({ slug: `dom-${i}`, content: `Domain rule ${i}: ${'d'.repeat(330)}` })),
     pickUpHere: { slug: 'state', kind: 'note', content: 'p'.repeat(pickUp) },
     pointers: Array.from({ length: 5 }, (_, i) => `pointer ${i}: ${'o'.repeat(100)}`),
@@ -690,7 +690,7 @@ test('fitView: checkpoints that do not fit whole keep every slug, with a line sa
   const text = warmhandText(1700);
   assert.ok(Buffer.byteLength(text) <= SESSION_CAP_BYTES);
   assert.doesNotMatch(text, /www/);
-  const line = text.split('\n').find((l) => l.startsWith('workingDomain.checkpoints'));
+  const line = text.split('\n').find((l) => l.startsWith('workingSpace.checkpoints'));
   assert.ok(line, 'no checkpoints line');
   for (const slug of CHECKPOINT_SLUGS) assert.ok(line.includes(slug), slug);
   assert.match(line, /triggers were cut.*get_page/);
@@ -701,31 +701,31 @@ test('fitView: checkpoints that fit come whole, as before (#715)', () => {
   const view = warmhandView(1088);
   const text = warmhandText(1088);
   assert.ok(Buffer.byteLength(text) <= SESSION_CAP_BYTES);
-  assert.ok(text.split('\n').includes(`workingDomain.checkpoints: ${JSON.stringify(view.workingDomain.checkpoints)}`));
+  assert.ok(text.split('\n').includes(`workingSpace.checkpoints: ${JSON.stringify(view.workingSpace.checkpoints)}`));
 });
 
 test('fitView: checkpoints whose slugs do not fit either are left out and named (#715)', () => {
   const text = warmhandText(2800);
   assert.ok(Buffer.byteLength(text) <= SESSION_CAP_BYTES);
-  assert.match(text, /^workingDomain\.pickUpHere: /m);
-  assert.doesNotMatch(text, /^workingDomain\.checkpoints/m);
-  assert.match(text.split('\n').at(-1), /left out to fit the hook limit: workingDomain\.checkpoints/);
+  assert.match(text, /^workingSpace\.pickUpHere: /m);
+  assert.doesNotMatch(text, /^workingSpace\.checkpoints/m);
+  assert.match(text.split('\n').at(-1), /left out to fit the hook limit: workingSpace\.checkpoints/);
 });
 
 test('fitView: skills that do not fit whole keep every slug too (#715)', () => {
   const skills = ['skill-a', 'skill-b'].map((slug) => ({ slug, whenToUse: 'w'.repeat(2000), context: 'acme' }));
-  const text = fitView({ workingDomain: { rules: [] }, skills }, 'acme', 'h', 1000);
+  const text = fitView({ workingSpace: { rules: [] }, skills }, 'acme', 'h', 1000);
   assert.ok(Buffer.byteLength(text) <= 1000);
   assert.ok(text.split('\n').includes('skills (triggers were cut to fit the hook limit; get_page one before the work its name describes): ["skill-a","skill-b"]'));
 });
 
 test('SessionStart: a view that fits comes whole, with no cut line', () => {
-  const text = startedWith({ guidance: 'g', you: { rules: [{ slug: 'u', content: 'c' }] }, workingDomain: { rules: [], pickUpHere: null } });
+  const text = startedWith({ guidance: 'g', you: { rules: [{ slug: 'u', content: 'c' }] }, workingSpace: { rules: [], pickUpHere: null } });
   assert.deepEqual(text.split('\n').slice(1), [
-    'workingDomain.rules (binding here; they win over you.rules on conflict):',
-    'you.rules (binding in every domain):',
+    'workingSpace.rules (binding here; they win over you.rules on conflict):',
+    'you.rules (binding in every space):',
     '- c',
-    'workingDomain.pickUpHere: null',
+    'workingSpace.pickUpHere: null',
     'guidance: "g"',
   ]);
 });
@@ -946,7 +946,7 @@ test('SessionStart: the asks block survives a full-size get_started', () => {
   const e = env();
   const current = history(e, ROWS);
   const rule = (s) => ({ slug: s, content: `${s} says ${'z'.repeat(370 - s.length)}` });
-  const started = { workingDomain: { rules: Array.from({ length: 30 }, (_, i) => rule(`dom-${i}`)), pickUpHere: 'p'.repeat(4000) }, you: { rules: [rule('usr')] } };
+  const started = { workingSpace: { rules: Array.from({ length: 30 }, (_, i) => rule(`dom-${i}`)), pickUpHere: 'p'.repeat(4000) }, you: { rules: [rule('usr')] } };
   writeFileSync(join(e.root, 'bin', 'brainlink'), `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify(started))});\n`);
   const text = ctx(startRun(e, 'startup', current).out);
   assert.ok(Buffer.byteLength(text) <= 9500);
@@ -1164,7 +1164,7 @@ test('board start: checks in with where it runs, and shows the others and their 
   const r = e.run('board.mjs start', { session_id: 'abcdef123456', cwd: e.root }, { BRAINLINK_DOMAIN: 'acme', STUB_MODE: 'board', STUB_LOG: log });
   const [call] = boardCalls(log);
   assert.equal(call.tool, 'board_checkin');
-  assert.equal(call.args.domain, 'acme');
+  assert.equal(call.args.space, 'acme');
   assert.match(call.args.session, /^[^/]+\/abcdef12$/);
   assert.match(call.args.place, /^bl-hooks-[^@]+@feat\/board on /);
   assert.equal(call.args.since, undefined);
@@ -1191,15 +1191,15 @@ test('fitView: NEXT order is inbox, inboxHint, proposedRules, team, pickUpHere (
     proposedRules: [{ id: 'r1', content: 'c' }],
     proposedRulesHint: 'ph',
     proposedRulesTotal: 1,
-    workingDomain: { rules: ['r'], pickUpHere: 'p', openThreads: ['t'], team: { forYou: [], note: 'n' } },
+    workingSpace: { rules: ['r'], pickUpHere: 'p', openThreads: ['t'], team: { forYou: [], note: 'n' } },
     skills: 's',
   };
   const names = fitView(view, 'acme', 'h', 9500).split('\n').map((l) => l.split(':')[0]);
   const at = (n) => names.indexOf(n);
-  for (const n of ['inbox', 'inboxHint', 'proposedRules', 'workingDomain.team', 'workingDomain.pickUpHere', 'workingDomain.openThreads']) assert.ok(at(n) >= 0, n);
+  for (const n of ['inbox', 'inboxHint', 'proposedRules', 'workingSpace.team', 'workingSpace.pickUpHere', 'workingSpace.openThreads']) assert.ok(at(n) >= 0, n);
   assert.ok(at('inbox') < at('inboxHint') && at('inboxHint') < at('proposedRules'));
-  assert.ok(at('proposedRules') < at('workingDomain.team') && at('workingDomain.team') < at('workingDomain.pickUpHere'));
-  assert.ok(at('workingDomain.pickUpHere') < at('workingDomain.openThreads'));
+  assert.ok(at('proposedRules') < at('workingSpace.team') && at('workingSpace.team') < at('workingSpace.pickUpHere'));
+  assert.ok(at('workingSpace.pickUpHere') < at('workingSpace.openThreads'));
 });
 
 test('board: a post cannot close its quotes and pass for a line of ours', () => {
@@ -1456,7 +1456,7 @@ test('board tick: posts for you are shown, posts to all are counted with the cal
   const lines = text.split('\n');
   assert.match(lines[1], /^- post for you .*"for you"/);
   assert.match(lines[2], /^- post for you .*"answer"/);
-  assert.match(lines[3], /^2 new posts to all, not shown; to read: brainctx_read\(\{ tool: 'board_read', args: \{ domain: 'acme', session: '[^']+\/abcdef12', since: '2026-12-04T11:00:00.000Z' \} \}\)\.$/);
+  assert.match(lines[3], /^2 new posts to all, not shown; to read: brainctx_read\(\{ tool: 'board_read', args: \{ space: 'acme', session: '[^']+\/abcdef12', since: '2026-12-04T11:00:00.000Z' \} \}\)\.$/);
   assert.doesNotMatch(text, /not yours/);
   const saved = JSON.parse(readFileSync(state, 'utf8'));
   assert.equal(saved.since, '2026-12-04T12:00:00.000Z');
@@ -1599,7 +1599,7 @@ test('board start: lists live claims and how to claim; a tick does not repeat th
   const input = { session_id: 'abcdef123456', cwd: e.root };
   const start = ctx(e.run('board.mjs start', input, { BRAINLINK_DOMAIN: 'acme' }).out);
   assert.match(start, /^- claim "issue#720" by "Carl" "mac-a\/1", 2m ago$/m);
-  assert.match(start, /tool 'board_claim' with \{ domain, session, key, doing\? \}; refused while someone holds it; released when this session ends\./);
+  assert.match(start, /tool 'board_claim' with \{ space, session, key, doing\? \}; refused while someone holds it; released when this session ends\./);
   nextWindow(e);
   assert.equal(e.run('board.mjs tick', input, { BRAINLINK_DOMAIN: 'acme' }).out, '');
 });
@@ -1701,9 +1701,9 @@ test('SessionStart: get_started passes the board label as --agent, the one the b
   run('session-start.mjs', 'office');
   run('session-start.mjs', 'office', 'bad id');
   assert.deepEqual(getStartedArgs(log), [
-    ['--domain', 'acme', '--agent', 'home-wifi/abcdef12'],
-    ['--domain', 'acme', '--agent', 'home-wifi/abcdef12'],
-    ['--domain', 'acme'],
+    ['--space', 'acme', '--agent', 'home-wifi/abcdef12'],
+    ['--space', 'acme', '--agent', 'home-wifi/abcdef12'],
+    ['--space', 'acme'],
   ]);
   assert.deepEqual(boardCalls(log).map((c) => c.args.session), ['home-wifi/abcdef12']);
 });
@@ -1720,7 +1720,7 @@ test("SessionStart and the board: an 84-character hostname is cut so the label f
   run('board.mjs start');
   const label = `${'h'.repeat(71)}/abcdef12`;
   assert.equal(label.length, 80);
-  assert.deepEqual(getStartedArgs(log), [['--domain', 'acme', '--agent', label]]);
+  assert.deepEqual(getStartedArgs(log), [['--space', 'acme', '--agent', label]]);
   assert.deepEqual(boardCalls(log).map((c) => c.args.session), [label]);
 });
 
@@ -1745,7 +1745,7 @@ const mapView = (subjectBytes) => ({
       subjects: ['Ada', 'Bo'].map((subject) => ({ subject, kind: 'person', summary: 's'.repeat(subjectBytes), bullets: ['b'] })),
     },
   },
-  workingDomain: { rules: [{ content: 'domain rule one' }], pickUpHere: { title: 'resume' } },
+  workingSpace: { rules: [{ content: 'domain rule one' }], pickUpHere: { title: 'resume' } },
   skills: [{ slug: 'sk', whenToUse: 'w'.repeat(3000) }],
 });
 
@@ -1772,24 +1772,24 @@ test('fitView: the rules come first, then pickUpHere, then the map, in that orde
   const text = fitView(mapView(3000), 'acme', 'h', 2500);
   const names = text.split('\n').map((l) => l.split(/[ :]/)[0]);
   const at = (n) => names.indexOf(n);
-  assert.ok(at('workingDomain.rules') < at('you.rules'));
-  assert.ok(at('you.rules') < at('workingDomain.pickUpHere'));
-  assert.ok(at('workingDomain.pickUpHere') < at('you.map'));
+  assert.ok(at('workingSpace.rules') < at('you.rules'));
+  assert.ok(at('you.rules') < at('workingSpace.pickUpHere'));
+  assert.ok(at('workingSpace.pickUpHere') < at('you.map'));
   assert.match(text, /domain rule one/);
   assert.match(text, /user rule one/);
 });
 
 test('fitView: the inbox count and its hint come before pickUpHere, so a long resume point never cuts a key-notice alert', () => {
   const hint = "brainlink_read({ tool: 'get_inbox' }); a `kind: 'key-notice'` item is a security alert: tell the user.";
-  const rulesOnly = fitView({ workingDomain: { rules: ['domain rule'] }, you: { rules: ['user rule'] } }, 'acme', 'h', 9500);
-  const pickLine = (n) => Buffer.byteLength(`workingDomain.pickUpHere: ${JSON.stringify({ slug: 'resume', content: 'p'.repeat(n) })}`) + 1;
+  const rulesOnly = fitView({ workingSpace: { rules: ['domain rule'] }, you: { rules: ['user rule'] } }, 'acme', 'h', 9500);
+  const pickLine = (n) => Buffer.byteLength(`workingSpace.pickUpHere: ${JSON.stringify({ slug: 'resume', content: 'p'.repeat(n) })}`) + 1;
   // Room after the rules: 600 bytes, a 400-byte pickUpHere, a 5,000-byte thread that never
   // fits, and the cut note, which takes about 200 of the room. Before the fix pickUpHere
   // takes its place first and the 131-byte hint no longer fits beside it; with the hint
   // and count first, pickUpHere is the section cut.
   const max = Buffer.byteLength(rulesOnly) + 1 + 600;
   const view = {
-    workingDomain: { rules: ['domain rule'], pickUpHere: { slug: 'resume', content: 'p'.repeat(400 - pickLine(0)) }, openThreads: ['t'.repeat(5000)] },
+    workingSpace: { rules: ['domain rule'], pickUpHere: { slug: 'resume', content: 'p'.repeat(400 - pickLine(0)) }, openThreads: ['t'.repeat(5000)] },
     you: { rules: ['user rule'] },
     inbox: 2,
     inboxHint: hint,
@@ -1798,22 +1798,22 @@ test('fitView: the inbox count and its hint come before pickUpHere, so a long re
   assert.ok(Buffer.byteLength(text) <= max);
   assert.match(text, /^inbox: 2$/m);
   assert.ok(text.split('\n').includes(`inboxHint: ${JSON.stringify(hint)}`));
-  assert.doesNotMatch(text, /^workingDomain\.pickUpHere:/m);
-  assert.match(text.split('\n').at(-1), /left out to fit the hook limit: workingDomain\.pickUpHere/);
+  assert.doesNotMatch(text, /^workingSpace\.pickUpHere:/m);
+  assert.match(text.split('\n').at(-1), /left out to fit the hook limit: workingSpace\.pickUpHere/);
 });
 
 test('fitView: proposed rules and their hint lead, are kept together and are never named as cut', () => {
   const hint = 'Ask the user about each proposed rule; confirm only on their explicit yes.';
   const proposedRules = [{ id: 'r1', slug: 'p1', domain: 'acme', content: 'Always squash merges', createdAt: '2026-12-01', binds: false }];
   const view = {
-    workingDomain: { rules: ['domain rule'], pickUpHere: { slug: 'resume', content: 'p'.repeat(400) }, openThreads: ['t'.repeat(5000)] },
+    workingSpace: { rules: ['domain rule'], pickUpHere: { slug: 'resume', content: 'p'.repeat(400) }, openThreads: ['t'.repeat(5000)] },
     you: { rules: ['user rule'] },
     proposedRules,
     proposedRulesTotal: 1,
     proposedRulesHint: hint,
   };
-  const rulesOnly = fitView({ workingDomain: { rules: ['domain rule'] }, you: view.you }, 'acme', 'h', 100000);
-  const withProposed = fitView({ ...view, workingDomain: { rules: ['domain rule'] } }, 'acme', 'h', 100000);
+  const rulesOnly = fitView({ workingSpace: { rules: ['domain rule'] }, you: view.you }, 'acme', 'h', 100000);
+  const withProposed = fitView({ ...view, workingSpace: { rules: ['domain rule'] } }, 'acme', 'h', 100000);
   const max = Buffer.byteLength(withProposed) + 1 + 600;
   assert.ok(Buffer.byteLength(withProposed) > Buffer.byteLength(rulesOnly));
   const text = fitView(view, 'acme', 'h', max);
@@ -1823,20 +1823,20 @@ test('fitView: proposed rules and their hint lead, are kept together and are nev
   assert.ok(lines.includes(`proposedRulesTotal: 1`));
   assert.ok(lines.some((l) => l.startsWith('proposedRules: ')));
   // The overflowing resume point is the section cut, not the proposals.
-  assert.doesNotMatch(text, /^workingDomain\.pickUpHere:/m);
-  assert.match(lines.at(-1), /left out to fit the hook limit: workingDomain\.pickUpHere/);
+  assert.doesNotMatch(text, /^workingSpace\.pickUpHere:/m);
+  assert.match(lines.at(-1), /left out to fit the hook limit: workingSpace\.pickUpHere/);
   assert.doesNotMatch(lines.at(-1), /proposedRules/);
 });
 
 test('fitView: the proposed-rules section that does not fit is cut whole and named; when it fits all three are output', () => {
   const view = {
-    workingDomain: { rules: ['r'] },
+    workingSpace: { rules: ['r'] },
     proposedRules: [{ id: 'r1', content: 'x'.repeat(300) }],
     proposedRulesTotal: 1,
     proposedRulesHint: 'h'.repeat(100),
     skills: [{ slug: 's', whenToUse: 'w' }],
   };
-  const base = Buffer.byteLength(fitView({ workingDomain: view.workingDomain }, 'acme', 'h', 100000));
+  const base = Buffer.byteLength(fitView({ workingSpace: view.workingSpace }, 'acme', 'h', 100000));
   // Room for the hint but not the whole section.
   const cut = fitView(view, 'acme', 'h', base + 400).split('\n');
   const body = cut.slice(0, -1).join('\n');
@@ -1863,8 +1863,8 @@ test('fitView: a large map never pushes out open threads or projects; it comes i
   const item = (n) => ({ title: `${n} ${'t'.repeat(400)}` });
   const view = mapView(1200);
   view.skills = undefined;
-  view.workingDomain.openThreads = [item('thread-1'), item('thread-2'), item('thread-3')];
-  view.workingDomain.projects = [item('project-1'), item('project-2')];
+  view.workingSpace.openThreads = [item('thread-1'), item('thread-2'), item('thread-3')];
+  view.workingSpace.projects = [item('project-1'), item('project-2')];
   const wholeMap = Buffer.byteLength(JSON.stringify(view.you.map));
   const without = { ...view, you: { ...view.you, map: undefined } };
   const base = Buffer.byteLength(fitView(without, 'acme', 'h', 100000));
@@ -1942,17 +1942,17 @@ test('SessionStart: BRAINCTX_HOOK_TIMEOUT_MS bounds the CLI', () => {
 
 test('a cut note names the CLI that was found: brainctx before brainlink', () => {
   const e = env();
-  const big = { you: { n: 'y'.repeat(20000) }, workingDomain: { rules: ['r1'] } };
+  const big = { you: { n: 'y'.repeat(20000) }, workingSpace: { rules: ['r1'] } };
   const stub = (name) => {
     writeFileSync(join(e.root, 'bin', name), `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify(big))});\n`);
     chmodSync(join(e.root, 'bin', name), 0o755);
   };
   stub('brainctx');
   const run = () => ctx(e.run('session-start.mjs', { session_id: 's', cwd: e.root }, { BRAINCTX_DOMAIN: 'acme' }).out);
-  assert.match(run(), /run `brainctx get_started --domain acme/);
+  assert.match(run(), /run `brainctx get_started --space acme/);
   rmSync(join(e.root, 'bin', 'brainctx'));
   stub('brainlink');
-  assert.match(run(), /run `brainlink get_started --domain acme/);
+  assert.match(run(), /run `brainlink get_started --space acme/);
 });
 
 test('tool names match without regard to case (ugglr/brainlink#978)', () => {
@@ -2458,11 +2458,11 @@ test('cliName: from the folder it is a path a shell can run, quoted when it must
 
 test('fitView: the last line names a long quoted path whole and stays within the cap', () => {
   const cli = `'/${'long folder/'.repeat(80)}brainctx'`;
-  const view = { workingDomain: { rules: ['r'] } };
+  const view = { workingSpace: { rules: ['r'] } };
   for (let i = 0; i < 60; i++) view[`section-${i}`] = 'x'.repeat(300);
   const text = fitView(view, 'acme', 'h', SESSION_CAP_BYTES, undefined, cli);
   assert.ok(Buffer.byteLength(text) <= SESSION_CAP_BYTES);
-  assert.ok(text.split('\n').at(-1).includes(`run \`${cli} get_started --domain acme\``));
+  assert.ok(text.split('\n').at(-1).includes(`run \`${cli} get_started --space acme\``));
 });
 
 test('Windows: the command in the CLI folder, npm\'s global layout there, is run and named by its path', () => {
@@ -2474,4 +2474,74 @@ test('Windows: the command in the CLI folder, npm\'s global layout there, is run
   const r = e.run('session-start.mjs', { session_id: 's', cwd: e.root }, env2);
   assert.match(ctx(r.out), /^brainctx get_started \(acme\), already called for you\./);
   assert.equal(namedIn(env2), `"${join(folder, 'brainctx').replaceAll('\\', '/')}"`);
+});
+
+// ugglr/brainlink#972: one word, space.
+const NEW_REPLY = JSON.stringify({
+  guidance: 'start',
+  you: { rules: [{ content: 'USER RULE' }], rulesTotal: 1 },
+  workingSpace: { slug: 'acme', rules: [{ content: 'ACME RULE' }], openThreads: [{ slug: 't' }] },
+  otherSpaces: ['beta'],
+});
+
+test('SubagentStart reads the rules file 0.8.1 wrote as it reads its own', () => {
+  const e = env();
+  const input = { session_id: 's1', cwd: e.root };
+  e.run('session-start.mjs', input, { BRAINCTX_SPACE: 'acme', STUB_VIEW: NEW_REPLY });
+  const own = ctx(e.run('subagent-start.mjs', input).out);
+  assert.match(own, /^workingSpace\.rules \(binding here.*\n- ACME RULE$/m);
+  writeFileSync(join(e.data, 'rules-s1.json'), '{"domain":"acme","workingDomain":{"rules":[{"content":"ACME RULE"}]},"you":{"rules":[{"content":"USER RULE"}]}}');
+  assert.equal(ctx(e.run('subagent-start.mjs', input).out), own);
+});
+
+test('the space setting: BRAINCTX_SPACE, then BRAINCTX_DOMAIN, then BRAINLINK_DOMAIN, then the file', () => {
+  const e = env();
+  writeFileSync(join(e.root, '.brainctx'), 'from-file\n');
+  const loaded = (extra) => ctx(e.run('session-start.mjs', { session_id: 's1', cwd: e.root }, extra).out).match(/rules for (\S+)/)[1];
+  assert.equal(loaded({ BRAINCTX_SPACE: 'one' }), 'one');
+  assert.equal(loaded({ BRAINCTX_DOMAIN: 'two' }), 'two');
+  assert.equal(loaded({ BRAINLINK_DOMAIN: 'three' }), 'three');
+  assert.equal(loaded({}), 'from-file');
+  assert.equal(loaded({ BRAINCTX_SPACE: 'one', BRAINCTX_DOMAIN: 'two', BRAINLINK_DOMAIN: 'three' }), 'one');
+  assert.equal(loaded({ BRAINCTX_SPACE: 'one', BRAINLINK_DOMAIN: 'three' }), 'one');
+  assert.equal(loaded({ BRAINCTX_DOMAIN: 'two', BRAINLINK_DOMAIN: 'three' }), 'two');
+});
+
+test('no hook output, call or shipped text says domain; only the old setting names do, in the README', () => {
+  const e = env();
+  const log = join(e.root, 'log');
+  const input = { session_id: 's1', cwd: e.root };
+  const set = { BRAINCTX_SPACE: 'acme', STUB_LOG: log, STUB_VIEW: NEW_REPLY };
+  const big = JSON.stringify({ workingSpace: { rules: [{ content: 'r'.repeat(SESSION_CAP_BYTES) }], projects: ['p'.repeat(SESSION_CAP_BYTES)] } });
+  const out = [];
+  const run = (script, more, extra = {}) => {
+    const r = e.run(script, { ...input, ...more }, { ...set, ...extra });
+    if (r.out) out.push(script === 'pre-compact.mjs' ? r.out : ctx(r.out));
+  };
+  run('session-start.mjs', { source: 'startup' });
+  run('session-start.mjs', {}, { STUB_VIEW: big });
+  run('session-start.mjs', {}, { STUB_MODE: 'fail' });
+  run('session-start.mjs', {}, { BRAINCTX_SPACE: 'not a slug' });
+  run('session-start.mjs', {}, { BRAINCTX_SPACE: '' });
+  run('session-start.mjs', {}); // caches for the hooks below
+  run('subagent-start.mjs');
+  run('pre-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'ls' } });
+  run('post-tool-use.mjs', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' } });
+  run('post-tool-use-failure.mjs', { tool_name: 'Bash', error: 'npm ERR! code ENOENT' });
+  run('pre-compact.mjs');
+  run('board.mjs start', {}, { STUB_MODE: 'board' });
+  run('board.mjs tick', {}, { STUB_MODE: 'board' });
+  run('board.mjs start', { session_id: 's2' }, { STUB_MODE: 'boardempty' });
+  run('board.mjs end', {}, { STUB_MODE: 'boardempty' });
+  assert.ok(out.length >= 11, `${out.length} outputs`);
+  for (const text of out) assert.doesNotMatch(text, /domain/i);
+  assert.match(out.join('\n'), /get_started\(\{ space: 'acme'/);
+  assert.match(out.join('\n'), /get_started --space acme/);
+  assert.match(out.join('\n'), /tool: 'board_post', args: \{ space: 'acme'/);
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /domain/i);
+  const root = join(scripts, '..');
+  for (const f of ['skills/brainctx/SKILL.md', 'agents/worker.md', '.claude-plugin/plugin.json', 'hooks/hooks.json', '../../README.md']) {
+    assert.doesNotMatch(readFileSync(join(root, f), 'utf8'), /domain/i, f);
+  }
+  assert.doesNotMatch(readFileSync(join(root, 'README.md'), 'utf8').replace(/BRAIN(CTX|LINK)_DOMAIN/g, ''), /domain/i);
 });

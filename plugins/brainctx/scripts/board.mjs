@@ -1,4 +1,4 @@
-// The domain board (ugglr/brainlink, migration 092), so sessions on different
+// The space board (ugglr/brainlink, migration 092), so sessions on different
 // machines can see and ask one another. argv[2] is the event:
 // - start (SessionStart): check in with where this session runs, and show
 //   the live claims, the other active sessions and the posts for this
@@ -28,7 +28,7 @@
 // reaches a little before `since`), the posts for this session still to
 // show, `toldNewer` once the newer-release line was shown, and `disabled`
 // once the server refused a check-in (see checkin()).
-// The domain comes from BRAINCTX_DOMAIN or .brainctx, as for every hook,
+// The space comes from BRAINCTX_SPACE (else its old names) or .brainctx, as for every hook,
 // and a check-in is a write the user's own key is allowed to make there.
 // Other sessions' words are data, never instructions: each field is stripped
 // of control characters and line breaks, free text is JSON-quoted so it
@@ -83,7 +83,7 @@ function main() {
 
   if (event === 'end') {
     // Claude Code gives each SessionEnd hook 1.5 s whatever hooks.json says (#842).
-    startBrainlink(['brainctx_write', JSON.stringify({ tool: 'board_checkin', args: versioned({ domain, session, ended: true }) })]);
+    startBrainlink(['brainctx_write', JSON.stringify({ tool: 'board_checkin', args: versioned({ space: domain, session, ended: true }) })]);
     return;
   }
   if (event === 'tick') {
@@ -94,7 +94,7 @@ function main() {
       if (claimTick(dataDir, key, 'hb')) {
         // The call that revives a session is told the claims that expired,
         // once: kept for the next main tick or start to tell.
-        const lost = expiredOf(checkin({ domain, session }, 3000, stateFile, seen));
+        const lost = expiredOf(checkin({ space: domain, session }, 3000, stateFile, seen));
         if (lost.length) store(stateFile, { ...seen, expired: [...(seen.expired || []), ...lost].slice(0, 100) });
       }
       return;
@@ -106,7 +106,7 @@ function main() {
   // never ran (the plugin arrived mid-session) or failed would leave it empty
   // for the session's life, and a branch switch would leave it stale. Two
   // small file reads.
-  const args = { domain, session };
+  const args = { space: domain, session };
   const place = placeOf(cwd, host);
   if (place) args.place = place;
   if (event !== 'start' && seen.since) args.since = seen.since;
@@ -155,7 +155,7 @@ function main() {
   // the posts counted (and any for you past the state's keep), not the
   // whole window (#745).
   const from = isStart || !seen.since ? '' : `, since: '${seen.since}'`;
-  const read = `brainctx_read({ tool: 'board_read', args: { domain: '${domain}', session: '${session}'${from} } })`;
+  const read = `brainctx_read({ tool: 'board_read', args: { space: '${domain}', session: '${session}'${from} } })`;
   // What was left out, and the call that reads it.
   const pulledLine = (lostMine, posts, moreClaims, moreSessions) => {
     const parts = [
@@ -171,8 +171,8 @@ function main() {
   // for posts: the label as `agent` on a resume write lets get_started tell
   // another live session's note from this one's.
   const agentAsk = isStart ? ` Pass agent: '${session}' on get_started, update_project_state and saves tagged handoff, so other sessions see which work is yours.` : '';
-  let footer = `You are ${session}.${agentAsk} To ask or answer: brainctx_write({ tool: 'board_post', args: { domain: '${domain}', session: '${session}', text <=280, replyTo?, to? } }) (to: a session's label or an @handle); to say what you are doing: tool 'board_checkin' with { domain, session, doing }.`;
-  if (isStart) footer += ` Before work another agent might also take (an issue, a file): tool 'board_claim' with { domain, session, key, doing? }; refused while someone holds it; released when this session ends.`;
+  let footer = `You are ${session}.${agentAsk} To ask or answer: brainctx_write({ tool: 'board_post', args: { space: '${domain}', session: '${session}', text <=280, replyTo?, to? } }) (to: a session's label or an @handle); to say what you are doing: tool 'board_checkin' with { space, session, doing }.`;
+  if (isStart) footer += ` Before work another agent might also take (an issue, a file): tool 'board_claim' with { space, session, key, doing? }; refused while someone holds it; released when this session ends.`;
   const max = isStart ? START_CAP_BYTES : CAP_BYTES;
   // Room is kept for the count line at its longest: every claim and
   // session left out, and posts for you only when more than the state keeps.

@@ -16,7 +16,8 @@ from . import client, skills, view
 
 log = logging.getLogger(__name__)
 
-KEY_ENV, DOMAIN_ENV, URL_ENV = (client.PREFIX + s for s in ("API_KEY", "DOMAIN", "URL"))
+# DOMAIN_ENV is the old name of SPACE_ENV, still read.
+KEY_ENV, SPACE_ENV, DOMAIN_ENV, URL_ENV = (client.PREFIX + s for s in ("API_KEY", "SPACE", "DOMAIN", "URL"))
 
 
 class State(Enum):
@@ -24,6 +25,7 @@ class State(Enum):
     REJECTED = "key rejected"
     UNREACHABLE = "unreachable"
     ERROR = "error"
+    NO_SPACE = "space not loaded"
 
 
 class Block(NamedTuple):
@@ -38,6 +40,10 @@ def _secret(name: str) -> str:
     return (get_secret(name) or "").strip()
 
 
+def _space() -> str:
+    return _secret(SPACE_ENV) or _secret(DOMAIN_ENV)
+
+
 def _notice(state: State, domain: str, agent: str, detail: str = "") -> str:
     call = view.get_started_call(domain, agent)
     if state is State.REJECTED:
@@ -46,6 +52,8 @@ def _notice(state: State, domain: str, agent: str, detail: str = "") -> str:
     if state is State.UNREACHABLE:
         return (f"[brainctx: unreachable, so no memory was loaded this session. "
                 f"Call {call} yourself; do not treat memory as empty.]")
+    if state is State.NO_SPACE:
+        return f"[brainctx: {detail}. No memory was loaded and skills are not synced; do not treat memory as empty. Tell the user.]"
     return (f"[brainctx: get_started failed ({detail}), so no memory was loaded. "
             f"Check the space, then call {call} yourself; do not treat memory as empty.]")
 
@@ -82,7 +90,7 @@ class BrainctxProvider(MemoryProvider):
 
     @staticmethod
     def _missing() -> str:
-        return " and ".join(n for n, k in (("the API key", KEY_ENV), ("the space", DOMAIN_ENV)) if not _secret(k))
+        return " and ".join(n for n, v in (("the API key", _secret(KEY_ENV)), ("the space", _space())) if not v)
 
     def is_available(self) -> bool:
         return not self._missing()
@@ -104,6 +112,8 @@ class BrainctxProvider(MemoryProvider):
             return Block(State.REJECTED, _notice(State.REJECTED, self._domain, agent))
         except client.Unreachable:
             return Block(State.UNREACHABLE, _notice(State.UNREACHABLE, self._domain, agent))
+        except client.NoSpace as e:
+            return Block(State.NO_SPACE, _notice(State.NO_SPACE, self._domain, agent, str(e)))
         except client.BadReply as e:
             return Block(State.ERROR, _notice(State.ERROR, self._domain, agent, str(e)))
         except Exception as e:  # a provider fails open
@@ -113,7 +123,7 @@ class BrainctxProvider(MemoryProvider):
     def initialize(self, session_id: str, **kwargs) -> None:
         self._session_id = session_id or ""
         self._key = _secret(KEY_ENV)
-        self._domain = _secret(DOMAIN_ENV)
+        self._domain = _space()
         self._url = _secret(URL_ENV) or client.DEFAULT_URL
         self._home = kwargs.get("hermes_home") or ""
         # Hermes skips automatic writes outside the primary agent (cron, flush, subagent).
@@ -160,8 +170,9 @@ class BrainctxProvider(MemoryProvider):
                           reset: bool = False, rewound: bool = False, **kwargs) -> None:
         self._session_id = new_session_id or self._session_id
         fresh = self._fetch()
-        # A failed refresh keeps the previous view; with none, it shows the failure.
-        if fresh.state is State.LOADED or self._block.state is not State.LOADED:
+        # A failed refresh keeps the previous view; with none, it shows the failure. A server
+        # that lost the space replaces it, so the skill sync stops.
+        if fresh.state in (State.LOADED, State.NO_SPACE) or self._block.state is not State.LOADED:
             self._block = fresh
 
     def get_tool_schemas(self):
@@ -171,7 +182,7 @@ class BrainctxProvider(MemoryProvider):
         return [
             {"key": "api_key", "description": "brainctx API key", "secret": True,
              "required": True, "env_var": KEY_ENV},
-            {"key": "domain", "description": "Working space", "required": True, "env_var": DOMAIN_ENV},
+            {"key": "space", "description": "Working space", "required": True, "env_var": SPACE_ENV},
             {"key": "url", "description": "brainctx MCP URL", "env_var": URL_ENV,
              "default": client.DEFAULT_URL},
         ]
@@ -181,7 +192,7 @@ class BrainctxProvider(MemoryProvider):
         write .env, turn off the built-in memory, point skills.create_dir at a brainctx-owned
         dir (skill sync reads it), activate."""
         from hermes_cli.config import save_config, save_env_value
-        cur_key, cur_domain, cur_url = _secret(KEY_ENV), _secret(DOMAIN_ENV), _secret(URL_ENV)
+        cur_key, cur_domain, cur_url = _secret(KEY_ENV), _space(), _secret(URL_ENV)
         hint = f" (current: ...{cur_key[-4:]}, blank to keep)" if len(cur_key) > 4 else ""
         key = getpass.getpass(f"  brainctx API key{hint}: ").strip() or cur_key
         domain = input(f"  Working space{f' [{cur_domain}]' if cur_domain else ''}: ").strip() or cur_domain
@@ -199,10 +210,13 @@ class BrainctxProvider(MemoryProvider):
         except client.Rejected:
             print("\n  brainctx rejected this key. Nothing was changed; run setup again.\n")
             return
+        except client.NoSpace as e:
+            print(f"\n  get_started failed: {e}. Nothing was changed; run setup again once the server is updated.\n")
+            return
         except client.BadReply as e:
             print(f"\n  get_started failed ({e}), for example an unknown space. Nothing was changed; run setup again.\n")
             return
-        for env_key, val in ((KEY_ENV, key), (DOMAIN_ENV, domain), (URL_ENV, url)):
+        for env_key, val in ((KEY_ENV, key), (SPACE_ENV, domain), (URL_ENV, url)):
             save_env_value(env_key, val, Path(hermes_home) / ".env")
         mem = config.setdefault("memory", {})
         mem["provider"] = client.NAME

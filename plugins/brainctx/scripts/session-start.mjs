@@ -1,4 +1,4 @@
-// SessionStart: get_started for the project's domain as additional context, and
+// SessionStart: get_started for the project's space as additional context, and
 // cache the binding rules for SubagentStart and memories tagged `when-<tool>`
 // (saved as `when:<ToolName>`) and `when-file` for PreToolUse, and fixes tagged `error-fix` for PostToolUseFailure. A fresh
 // session also gets the last asks typed in another recent session here, from
@@ -19,8 +19,8 @@ failOpen(() => {
   const input = readInput();
   const { state, domain } = domainState(input.cwd);
   if (state === 'none') return;
-  if (state === 'invalid') return emit('SessionStart', 'brainctx: `.brainctx` (or BRAINCTX_DOMAIN) holds a value that is not a domain slug, so no domain loaded. Ask the user to fix it.', SESSION_CAP_BYTES);
-  if (state === 'absent') return emit('SessionStart', 'brainctx: If this project belongs to a brainctx domain: call get_started without a domain for the map, propose a slug to the user (none is a valid answer), and only after they confirm write it to .brainctx, kept out of git unless they want it committed (an empty .brainctx means none).', SESSION_CAP_BYTES);
+  if (state === 'invalid') return emit('SessionStart', 'brainctx: `.brainctx` (or the BRAINCTX_SPACE setting, or its old name) holds a value that is not a space slug, so no space loaded. Ask the user to fix it.', SESSION_CAP_BYTES);
+  if (state === 'absent') return emit('SessionStart', 'brainctx: If this project belongs to a brainctx space: call get_started without a space for the map, propose a slug to the user (none is a valid answer), and only after they confirm write it to .brainctx, kept out of git unless they want it committed (an empty .brainctx means none).', SESSION_CAP_BYTES);
   let asks = '';
   try {
     asks = lastAsks(input);
@@ -30,7 +30,7 @@ failOpen(() => {
   // As `agent`, the board's label for this session (#834): pickUpHere then
   // tells this session's notes from another live session's.
   const label = sessionLabel(input.session_id, domain);
-  const { out: started, warnings } = run(['get_started', '--domain', domain, ...(label ? ['--agent', label] : [])], 10000);
+  const { out: started, warnings } = run(['get_started', '--space', domain, ...(label ? ['--agent', label] : [])], 10000);
   // The CLI's stale-build line and the asks go last, so their bytes are set
   // aside before get_started is laid out. A hook drops the CLI's stderr, so
   // this is the only place a session that never runs the CLI itself sees it.
@@ -71,14 +71,14 @@ function cacheSession(sessionId, domain, started) {
   // Codex has no PostToolUseFailure to show them.
   if (!inCodex()) cacheErrorFixes(join(dataDir, `errorfix-${sessionId}.json`));
   // The trigger tags alone, as the server stores them (`when:Bash` is `when-bash`).
-  const tagItems = parseItems(call(['list_tags', '--domain', domain, '--prefix', 'when-', '--limit', '500'], 3000) ?? '');
+  const tagItems = parseItems(call(['list_tags', '--space', domain, '--prefix', 'when-', '--limit', '500'], 3000) ?? '');
   const tags = [...new Set(tagItems.map((t) => t.tag).filter((t) => typeof t === 'string' && /^when-[a-z0-9-]+$/.test(t)))];
   // `when-file` names no tool: it is outside the cap on tool tags.
   const tools = tags.filter((t) => t !== 'when-file').slice(0, 20);
   const whens = tags.includes('when-file') ? [...tools, 'when-file'] : tools;
   if (!whens.length) return;
   // One search: --tags is "any of", and each hit lists its own tags.
-  const args = ['search', '--domain', domain, '--limit', '100'];
+  const args = ['search', '--space', domain, '--limit', '100'];
   for (const t of whens) args.push('--tags', t);
   const triggers = {};
   const notes = [];
@@ -113,15 +113,16 @@ function entryText(raw, domain, max, agent) {
 
 function rulesOnly(raw, domain) {
   try {
-    const { workingDomain, you } = JSON.parse(raw);
-    return JSON.stringify({ domain, workingDomain: { rules: workingDomain?.rules ?? [] }, you: { rules: you?.rules ?? [] } });
+    const { workingSpace, you } = JSON.parse(raw);
+    // The file keeps the format earlier versions wrote: a session that runs across the update has one.
+    return JSON.stringify({ domain, workingDomain: { rules: workingSpace?.rules ?? [] }, you: { rules: you?.rules ?? [] } });
   } catch {
     return null;
   }
 }
 
-// Fixes tagged `error-fix` from every domain the CLI's account for this
-// directory can see (no domain: a shell quirk is not one project's), each with
+// Fixes tagged `error-fix` from every space the CLI's account for this
+// directory can see (no space: a shell quirk is not one project's), each with
 // its needle: the first backtick-quoted string of 8+ characters in its text,
 // which PostToolUseFailure looks for in the error, locally. A fix with no
 // needle cannot match and is skipped. One file per session, since the account

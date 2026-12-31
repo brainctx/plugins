@@ -154,7 +154,7 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(page["kind"], "skill")
         self.assertTrue(page["properties"][skills.MARKER])
         args = next(a for n, a in self.brain.calls if n == "create_page")
-        self.assertEqual((args["slug"], args["title"], args["domain"]), ("alpha", "alpha", "d"))
+        self.assertEqual((args["slug"], args["title"], args[test_provider.WORD]), ("alpha", "alpha", "d"))
         self.assertEqual(self.brain.count("get_page"), 0)        # no extra read for updatedAt
         self.assertEqual(self.rec("alpha").mode, Mode.SYNCED)
         self.assertEqual(self.rec("alpha").updated_at, self.brain.pages["alpha"]["updatedAt"])
@@ -514,7 +514,7 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(self.rec("alpha").mode, Mode.SYNCED)               # created in the new domain
         self.assertIn("alpha", self.brain.pages)
         self.assertEqual(self.rec("alpha", "d").mode, Mode.SYNCED)          # the old scope is untouched
-        self.assertEqual(self.brain.calls[-1][1]["domain"], "other")
+        self.assertEqual(self.brain.calls[-1][1][test_provider.WORD], "other")
 
     # --- keys and failure behaviour ---
     def test_dead_key_stops_with_a_notice(self):
@@ -583,7 +583,7 @@ class ProviderSyncTest(unittest.TestCase):
         brain = FakeBrain()
         self.addCleanup(brain.close)
         brain.tool_orig = brain.tool
-        brain.tool = lambda n, a: ({"workingDomain": {"rules": [{"content": "R1"}]}}, False) if n == "get_started" else brain.tool_orig(n, a)
+        brain.tool = lambda n, a: ({test_provider.WORKING: {"rules": [{"content": "R1"}]}}, False) if n == "get_started" else brain.tool_orig(n, a)
         return brain
 
     def test_initialize_does_not_wait_for_sync_and_end_syncs(self):

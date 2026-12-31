@@ -37,6 +37,6 @@ The commands for Claude Code and Codex are in [plugins/brainctx/README.md](plugi
 hermes plugins install brainctx/plugins/hermes-brainctx && hermes memory setup brainctx
 ```
 
-Make an API key in brainctx's Settings (https://brainctx.com). Details, and what a bot key can and cannot do: [hermes-brainctx/README.md](hermes-brainctx/README.md). Installed under the old name `brainlink`? Nothing to do, `hermes plugins update brainlink` keeps working (`hermes/` is the same code under that name).
+Make an API key in brainctx's Settings (https://brainctx.com). Details, and what a bot key can and cannot do: [hermes-brainctx/README.md](hermes-brainctx/README.md). Installed under the old name `brainlink`? Nothing to do, `hermes plugins update brainlink` keeps working (`hermes/` holds the code for that name).
 
 License: MIT.
