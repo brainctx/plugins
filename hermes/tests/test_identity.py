@@ -26,7 +26,8 @@ OLD, NEW = "brainlink", "brainctx"
 _ids = itertools.count(1)
 
 
-class IdentityTest(unittest.TestCase):
+class Helpers(unittest.TestCase):
+    """Loads a copy of the code and stands up fakes; no tests of its own."""
     def setUp(self):
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
@@ -76,6 +77,8 @@ class IdentityTest(unittest.TestCase):
         h.mkdir()
         return h
 
+
+class IdentityTest(Helpers):
     # --- the name ---
     def test_name_comes_from_plugin_yaml_through_links_and_other_folder_names(self):
         for yaml_name in (OLD, NEW):
@@ -100,8 +103,8 @@ class IdentityTest(unittest.TestCase):
         for name, prefix in ((OLD, "BRAINLINK_"), (NEW, "BRAINCTX_")):
             m = self.load(name)
             schema = m.BrainctxProvider().get_config_schema()
-            self.assertEqual([c["env_var"] for c in schema], [prefix + s for s in ("API_KEY", "DOMAIN", "URL")])
-            self.assertEqual((m.KEY_ENV, m.DOMAIN_ENV, m.URL_ENV), tuple(c["env_var"] for c in schema))
+            self.assertEqual([c["env_var"] for c in schema], [prefix + s for s in ("API_KEY", tp.SETTING, "URL")])
+            self.assertEqual((m.KEY_ENV, getattr(m, tp.SETTING + "_ENV"), m.URL_ENV), tuple(c["env_var"] for c in schema))
 
     def test_old_install_with_only_old_settings_works(self):
         srv, m = self.server(), self.load(OLD)
@@ -121,7 +124,7 @@ class IdentityTest(unittest.TestCase):
         p.initialize("s1234567")
         self.assertEqual(p.state, m.State.LOADED)
         self.assertEqual([c[0] for c in srv.calls], ["Bearer old_key"])
-        self.assertEqual(srv.calls[0][1]["params"]["arguments"]["domain"], "t")
+        self.assertEqual(srv.calls[0][1]["params"]["arguments"][tp.WORD], "t")
         # nothing is mixed in the other direction either
         self.env(BRAINCTX_API_KEY="k", BRAINCTX_DOMAIN="t")
         self.assertFalse(m.BrainctxProvider().is_available())
@@ -141,7 +144,7 @@ class IdentityTest(unittest.TestCase):
                     mock.patch("builtins.input", side_effect=["dom", srv.url]), contextlib.redirect_stdout(io.StringIO()):
                 m.BrainctxProvider().post_setup(str(home), cfg)
             prefix = name.upper() + "_"
-            self.assertEqual(sorted(tp.SAVED["env"]), sorted(prefix + s for s in ("API_KEY", "DOMAIN", "URL")))
+            self.assertEqual(sorted(tp.SAVED["env"]), sorted(prefix + s for s in ("API_KEY", tp.SETTING, "URL")))
             self.assertEqual(cfg["memory"]["provider"], name)
             self.assertEqual(cfg["skills"]["create_dir"], str(home / f"skills-{name}"))
 
@@ -259,12 +262,10 @@ class IdentityTest(unittest.TestCase):
         self.assertNotIn("brainlink", "\n".join(seen).lower())
 
     # --- the two folders ---
-    def test_the_two_folders_are_identical_and_named(self):
+    def test_the_two_folders_are_named(self):
         a, b = REPO / "hermes", REPO / "hermes-brainctx"
         if not (a.is_dir() and b.is_dir()):
             self.skipTest("run from a checkout with both folders")
-        for f in PY:
-            self.assertEqual((a / f).read_bytes(), (b / f).read_bytes(), f)
         self.assertEqual(self.load(path=a).client.NAME, OLD)
         self.assertEqual(self.load(path=b).client.NAME, NEW)
 

@@ -53,9 +53,16 @@ sys.modules["brainctx_hermes"] = bl
 _spec.loader.exec_module(bl)
 from brainctx_hermes import view  # noqa: E402
 
+# The word the code under test sends (ugglr/brainlink#972): hermes-brainctx says space, hermes
+# keeps the old one.
+WORD = "space" if hasattr(bl, "SPACE_ENV") else "domain"
+SETTING = WORD.upper()
+SAVED_ENV = getattr(bl, SETTING + "_ENV")
+WORKING = "working" + WORD.title()
+
 VIEW = {
     "you": {"rules": [{"content": "USER RULE"}], "rulesTotal": 1},
-    "workingDomain": {"slug": "t", "rules": [{"content": "DOMAIN RULE", "basis": "said"}],
+    WORKING: {"slug": "t", "rules": [{"content": "DOMAIN RULE", "basis": "said"}],
                       "pickUpHere": {"title": "resume"}, "openThreads": []},
     "skills": [{"slug": "s1"}],
 }
@@ -190,7 +197,7 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(auth, "Bearer synapse_k")
         self.assertEqual(req["method"], "tools/call")
         self.assertEqual(req["params"]["name"], "get_started")
-        self.assertEqual(req["params"]["arguments"], {"domain": "t", "agent": "hermes/3cffd8"})
+        self.assertEqual(req["params"]["arguments"], {WORD: "t", "agent": "hermes/3cffd8"})
         self.assertEqual(self.p.system_prompt_block(), self.p.system_prompt_block())
         self.assertEqual(len(self.fake.calls), 1)
 
@@ -199,8 +206,8 @@ class ProviderTest(unittest.TestCase):
         t = self.p.system_prompt_block()
         d, u, pick, sk = (t.index(x) for x in ("DOMAIN RULE", "USER RULE", "pickUpHere", "skills:"))
         self.assertTrue(d < u < pick < sk)
-        self.assertIn("workingDomain.rules (binding here", t)
-        self.assertIn("you.rules (binding in every domain", t)
+        self.assertIn(f"{WORKING}.rules (binding here", t)
+        self.assertIn(f"you.rules (binding in every {WORD}", t)
         self.assertNotIn("rulesTotal", t)
 
     def test_key_rejected(self):
@@ -252,7 +259,7 @@ class ProviderTest(unittest.TestCase):
 
     def test_refreshed(self):
         self.p.initialize("s1234567")
-        self.fake.view = {"workingDomain": {"rules": [{"content": "NEW RULE"}]}}
+        self.fake.view = {WORKING: {"rules": [{"content": "NEW RULE"}]}}
         self.p.on_session_switch("s7654321", reset=True)
         self.assertEqual(self.p.state, bl.State.LOADED)
         self.assertIn("NEW RULE", self.p.system_prompt_block())
@@ -279,50 +286,50 @@ class NextOrderTest(unittest.TestCase):
         v = {"inbox": {"count": 1}, "inboxHint": "ih",
              "proposedRules": [{"id": "r1", "content": "c"}], "proposedRulesHint": "ph",
              "proposedRulesTotal": 1,
-             "workingDomain": {"rules": [{"content": "R"}], "pickUpHere": "p",
+             WORKING: {"rules": [{"content": "R"}], "pickUpHere": "p",
                                "team": {"forYou": [], "note": "n"}}}
         out = view.render(v, "t", "hermes/abc")
-        pos = [out.index(x) for x in ("inbox:", "inboxHint:", "proposedRules", "workingDomain.team", "workingDomain.pickUpHere")]
+        pos = [out.index(x) for x in ("inbox:", "inboxHint:", "proposedRules", f"{WORKING}.team", f"{WORKING}.pickUpHere")]
         self.assertEqual(pos, sorted(pos))
 
 
 class CutTest(unittest.TestCase):
     def test_over_cap_drops_trailing_sections_whole_and_names_them(self):
-        v = {"workingDomain": {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 300,
+        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 300,
                                "openThreads": ["t" * 300]}, "skills": ["x" * 5000]}
         out = view.render(v, "t", "hermes/abc", cap=900)
         self.assertLessEqual(len(out.encode()), 900)
         self.assertIn("KEEP ME", out)
-        self.assertIn("workingDomain.pickUpHere", out)
-        self.assertIn("workingDomain.openThreads", out)
+        self.assertIn(f"{WORKING}.pickUpHere", out)
+        self.assertIn(f"{WORKING}.openThreads", out)
         self.assertNotIn("x" * 100, out)
         last = out.splitlines()[-1]
         self.assertIn("left out", last)
         self.assertIn("skills", last)
         self.assertNotIn("pickUpHere", last)
-        self.assertIn("get_started({ domain: 't', agent: 'hermes/abc' })", last)
+        self.assertIn(f"get_started({{ {WORD}: 't', agent: 'hermes/abc' }})", last)
 
     def test_cut_never_splits_a_section(self):
-        v = {"workingDomain": {"rules": [{"content": "R"}], "pickUpHere": "p" * 600}}
+        v = {WORKING: {"rules": [{"content": "R"}], "pickUpHere": "p" * 600}}
         out = view.render(v, "t", "a", cap=600)
         self.assertNotIn("pppp", out)
-        self.assertIn("workingDomain.pickUpHere", out.splitlines()[-1])
+        self.assertIn(f"{WORKING}.pickUpHere", out.splitlines()[-1])
 
     def test_inbox_hint_survives_a_long_resume_point(self):
         hint = "brainlink_read({ tool: 'get_inbox' }); a `kind: 'key-notice'` item is a security alert: tell the user."
-        v = {"workingDomain": {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
+        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
              "inbox": 2, "inboxHint": hint}
         out = view.render(v, "t", "a")
         self.assertLessEqual(len(out.encode()), view.CAP_BYTES)
         lines = out.splitlines()
         self.assertIn("inbox: 2", lines)
         self.assertIn("inboxHint: " + json.dumps(hint, ensure_ascii=False), lines)
-        self.assertIn("workingDomain.pickUpHere", lines[-1])
+        self.assertIn(f"{WORKING}.pickUpHere", lines[-1])
 
     def test_proposed_rules_and_hint_lead_and_are_not_cut(self):
         hint = "Ask the user about each proposed rule; confirm only on their explicit yes."
         pr = [{"id": "r1", "slug": "p1", "domain": "t", "content": "Always squash", "createdAt": "2026-12-01", "binds": False}]
-        v = {"workingDomain": {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
+        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
              "proposedRules": pr, "proposedRulesTotal": 1, "proposedRulesHint": hint}
         out = view.render(v, "t", "a")
         self.assertLessEqual(len(out.encode()), view.CAP_BYTES)
@@ -330,14 +337,14 @@ class CutTest(unittest.TestCase):
         self.assertIn("proposedRulesHint: " + json.dumps(hint, ensure_ascii=False), lines)
         self.assertTrue(any(l.startswith("proposedRules: ") for l in lines))
         self.assertIn("proposedRulesTotal: 1", lines)
-        self.assertIn("workingDomain.pickUpHere", lines[-1])
+        self.assertIn(f"{WORKING}.pickUpHere", lines[-1])
         self.assertNotIn("proposedRules", lines[-1])
 
     def test_proposed_rules_section_is_cut_whole_or_kept_whole(self):
-        v = {"workingDomain": {"rules": [{"content": "KEEP ME"}]},
+        v = {WORKING: {"rules": [{"content": "KEEP ME"}]},
              "proposedRules": [{"id": "r1", "content": "x" * 300}], "proposedRulesTotal": 1,
              "proposedRulesHint": "h" * 100, "skills": [{"slug": "s"}]}
-        base = len(view.render({"workingDomain": v["workingDomain"]}, "t", "a").encode())
+        base = len(view.render({WORKING: v[WORKING]}, "t", "a").encode())
         cut = view.render(v, "t", "a", cap=base + 400)
         body = "\n".join(cut.splitlines()[:-1])
         for n in ("proposedRulesHint:", "proposedRules:", "proposedRulesTotal:"):
@@ -357,7 +364,7 @@ class CutTest(unittest.TestCase):
     def test_header_says_get_started_was_already_called(self):
         out = view.render(VIEW, "t", "hermes/abc")
         header = out.splitlines()[0]
-        self.assertIn("this is the result of get_started({ domain: 't', agent: 'hermes/abc' })", header)
+        self.assertIn(f"this is the result of get_started({{ {WORD}: 't', agent: 'hermes/abc' }})", header)
         self.assertIn("already called for you at session start", header)
         self.assertIn("do not call it again this session", header)
         self.assertIn("The rules below are binding", header)
@@ -391,7 +398,7 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / f"skills-{bl.client.NAME}"))
         self.assertEqual(cfg["memory"]["provider"], bl.client.NAME)
         self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_secret")
-        self.assertEqual(SAVED["env"][bl.DOMAIN_ENV][0], "mydomain")
+        self.assertEqual(SAVED["env"][SAVED_ENV][0], "mydomain")
         self.assertTrue(SAVED["env"][bl.KEY_ENV][1].endswith(".env"))
         self.assertEqual(self.fake.calls[0][0], "Bearer synapse_secret")   # the connection check
 
@@ -403,7 +410,7 @@ class SetupTest(unittest.TestCase):
         self.assertIn("[olddom]", inp.call_args_list[0][0][0])
         self.assertIn(f"[{self.fake.url}]", inp.call_args_list[1][0][0])
         self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_current1234")
-        self.assertEqual(SAVED["env"][bl.DOMAIN_ENV][0], "olddom")
+        self.assertEqual(SAVED["env"][SAVED_ENV][0], "olddom")
         self.assertEqual(len(SAVED["config"]), 1)
 
     def test_without_domain_or_key_changes_nothing(self):
@@ -425,7 +432,7 @@ class SetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             self.run_setup(home, {}, "synapse_k", "dom", "http://127.0.0.1:1/mcp")
         self.assertEqual(len(SAVED["config"]), 1)
-        self.assertEqual(SAVED["env"][bl.DOMAIN_ENV][0], "dom")
+        self.assertEqual(SAVED["env"][SAVED_ENV][0], "dom")
 
 
 if __name__ == "__main__":

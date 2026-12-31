@@ -52,6 +52,11 @@ class BadReply(Exception):
         self.status = status
 
 
+class NoSpace(BadReply):
+    """get_started answered without the space. Reads drop an argument they do not know, so
+    nothing else can be trusted to stay inside the space either."""
+
+
 def _payload(raw: str) -> dict:
     # Without a protocol-version header the endpoint answers an SSE frame
     # ("event: message", "data: {...}"); a plain JSON body is tolerated too.
@@ -118,4 +123,7 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOU
 
 
 def get_started(url: str, key: str, domain: str, agent: str) -> dict:
-    return call_tool(url, key, "get_started", {"domain": domain, "agent": agent})
+    view = call_tool(url, key, "get_started", {"space": domain, "agent": agent})
+    if "workingSpace" not in view:     # a server that does not know `space` drops it
+        raise NoSpace(f"the server did not load space '{domain}'; it may not know spaces yet")
+    return view
