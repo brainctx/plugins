@@ -60,12 +60,8 @@ SETTING = WORD.upper()
 SAVED_ENV = getattr(bl, SETTING + "_ENV")
 WORKING = "working" + WORD.title()
 
-VIEW = {
-    "you": {"rules": [{"content": "USER RULE"}], "rulesTotal": 1},
-    WORKING: {"slug": "t", "rules": [{"content": "DOMAIN RULE", "basis": "said"}],
-                      "pickUpHere": {"title": "resume"}, "openThreads": []},
-    "skills": [{"slug": "s1"}],
-}
+TEXT = "DOMAIN RULE\nUSER RULE\npickUpHere: resume \u00e9"
+VIEW = {"prompt": TEXT, "rules": "DOMAIN RULE\nUSER RULE"}
 
 
 class Fake:
@@ -197,18 +193,30 @@ class ProviderTest(unittest.TestCase):
         self.assertEqual(auth, "Bearer synapse_k")
         self.assertEqual(req["method"], "tools/call")
         self.assertEqual(req["params"]["name"], "get_started")
-        self.assertEqual(req["params"]["arguments"], {WORD: "t", "agent": "hermes/3cffd8"})
+        self.assertEqual(req["params"]["arguments"],
+                         {WORD: "t", "agent": "hermes/3cffd8", "promptBytes": view.room("t", "hermes/3cffd8")})
         self.assertEqual(self.p.system_prompt_block(), self.p.system_prompt_block())
         self.assertEqual(len(self.fake.calls), 1)
 
-    def test_rules_first_then_binding_labels(self):
+    def test_the_text_reaches_the_prompt_as_sent_under_the_header(self):
         self.p.initialize("s1234567")
-        t = self.p.system_prompt_block()
-        d, u, pick, sk = (t.index(x) for x in ("DOMAIN RULE", "USER RULE", "pickUpHere", "skills:"))
-        self.assertTrue(d < u < pick < sk)
-        self.assertIn(f"{WORKING}.rules (binding here", t)
-        self.assertIn(f"you.rules (binding in every {WORD}", t)
-        self.assertNotIn("rulesTotal", t)
+        self.assertEqual(self.p.system_prompt_block(), f"{view.header('t', 'hermes/234567')}\n{TEXT}")
+
+    def test_the_bytes_asked_for_and_the_header_stay_within_the_cap(self):
+        os.environ[bl.DOMAIN_ENV] = "\u00e9\u20ac" * 20
+        self.p.initialize("s-\u00e9\u20ac\u00e9\u20ac")
+        asked = self.fake.calls[0][1]["params"]["arguments"]["promptBytes"]
+        self.fake.view = {"prompt": "x" * asked, "rules": ""}
+        self.p.on_session_switch("s-\u00e9\u20ac\u00e9\u20ac")
+        self.assertEqual(len(self.p.system_prompt_block().encode()), view.CAP_BYTES)
+
+    def test_a_reply_without_prompt_is_an_error_that_names_the_call(self):
+        for reply in ({WORKING: {"rules": []}}, {WORKING: {}, "prompt": ""}, {WORKING: {}, "prompt": 7}):
+            self.fake.view = reply
+            self.p.initialize("s1234567")
+            self.assertEqual(self.p.state, bl.State.ERROR, reply)
+            self.assertIn("no prompt", self.p.system_prompt_block())
+            self.assertIn("get_started(", self.p.system_prompt_block())
 
     def test_key_rejected(self):
         for code in (401, 403):
@@ -259,7 +267,7 @@ class ProviderTest(unittest.TestCase):
 
     def test_refreshed(self):
         self.p.initialize("s1234567")
-        self.fake.view = {WORKING: {"rules": [{"content": "NEW RULE"}]}}
+        self.fake.view = {"prompt": "NEW RULE", "rules": "NEW RULE"}
         self.p.on_session_switch("s7654321", reset=True)
         self.assertEqual(self.p.state, bl.State.LOADED)
         self.assertIn("NEW RULE", self.p.system_prompt_block())
@@ -279,160 +287,6 @@ class ProviderTest(unittest.TestCase):
         self.p.on_session_switch("s7654321")
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
         self.assertIn("could not be reached", self.p.system_prompt_block())
-
-
-class NextOrderTest(unittest.TestCase):
-    def test_inbox_proposed_team_pickup_order(self):
-        v = {"inbox": {"count": 1}, "inboxHint": "ih",
-             "proposedRules": [{"id": "r1", "content": "c"}], "proposedRulesHint": "ph",
-             "proposedRulesTotal": 1,
-             WORKING: {"rules": [{"content": "R"}], "pickUpHere": "p",
-                               "team": {"forYou": [], "note": "n"}}}
-        out = view.render(v, "t", "hermes/abc")
-        pos = [out.index(x) for x in ("inbox:", "inboxHint:", "proposedRules", f"{WORKING}.team", f"{WORKING}.pickUpHere")]
-        self.assertEqual(pos, sorted(pos))
-
-
-class CutTest(unittest.TestCase):
-    def test_over_cap_drops_trailing_sections_whole_and_names_them(self):
-        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 300,
-                               "openThreads": ["t" * 300]}, "skills": ["x" * 5000]}
-        out = view.render(v, "t", "hermes/abc", cap=900)
-        self.assertLessEqual(len(out.encode()), 900)
-        self.assertIn("KEEP ME", out)
-        self.assertIn(f"{WORKING}.pickUpHere", out)
-        self.assertIn(f"{WORKING}.openThreads", out)
-        self.assertNotIn("x" * 100, out)
-        last = out.splitlines()[-1]
-        self.assertIn("left out", last)
-        self.assertIn("skills", last)
-        self.assertNotIn("pickUpHere", last)
-        self.assertIn(f"get_started({{ {WORD}: 't', agent: 'hermes/abc' }})", last)
-
-    def test_cut_never_splits_a_section(self):
-        v = {WORKING: {"rules": [{"content": "R"}], "pickUpHere": "p" * 600}}
-        out = view.render(v, "t", "a", cap=600)
-        self.assertNotIn("pppp", out)
-        self.assertIn(f"{WORKING}.pickUpHere", out.splitlines()[-1])
-
-    def test_inbox_hint_survives_a_long_resume_point(self):
-        hint = "brainlink_read({ tool: 'get_inbox' }); a `kind: 'key-notice'` item is a security alert: tell the user."
-        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
-             "inbox": 2, "inboxHint": hint}
-        out = view.render(v, "t", "a")
-        self.assertLessEqual(len(out.encode()), view.CAP_BYTES)
-        lines = out.splitlines()
-        self.assertIn("inbox: 2", lines)
-        self.assertIn("inboxHint: " + json.dumps(hint, ensure_ascii=False), lines)
-        self.assertIn(f"{WORKING}.pickUpHere", lines[-1])
-
-    def test_proposed_rules_and_hint_lead_and_are_not_cut(self):
-        hint = "Ask the user about each proposed rule; confirm only on their explicit yes."
-        pr = [{"id": "r1", "slug": "p1", "domain": "t", "content": "Always squash", "createdAt": "2026-12-01", "binds": False}]
-        v = {WORKING: {"rules": [{"content": "KEEP ME"}], "pickUpHere": "p" * 11800},
-             "proposedRules": pr, "proposedRulesTotal": 1, "proposedRulesHint": hint}
-        out = view.render(v, "t", "a")
-        self.assertLessEqual(len(out.encode()), view.CAP_BYTES)
-        lines = out.splitlines()
-        self.assertIn("proposedRulesHint: " + json.dumps(hint, ensure_ascii=False), lines)
-        self.assertTrue(any(l.startswith("proposedRules: ") for l in lines))
-        self.assertIn("proposedRulesTotal: 1", lines)
-        self.assertIn(f"{WORKING}.pickUpHere", lines[-1])
-        self.assertNotIn("proposedRules", lines[-1])
-
-    def test_proposed_rules_section_is_cut_whole_or_kept_whole(self):
-        v = {WORKING: {"rules": [{"content": "KEEP ME"}]},
-             "proposedRules": [{"id": "r1", "content": "x" * 300}], "proposedRulesTotal": 1,
-             "proposedRulesHint": "h" * 100, "skills": [{"slug": "s"}]}
-        base = len(view.render({WORKING: v[WORKING]}, "t", "a").encode())
-        cut = view.render(v, "t", "a", cap=base + 400)
-        body = "\n".join(cut.splitlines()[:-1])
-        for n in ("proposedRulesHint:", "proposedRules:", "proposedRulesTotal:"):
-            self.assertNotIn(n, body)
-        self.assertIn("proposedRules", cut.splitlines()[-1])
-        whole = view.render(v, "t", "a")
-        lines = whole.splitlines()
-        self.assertTrue(any(l.startswith("proposedRulesHint: ") for l in lines))
-        self.assertTrue(any(l.startswith("proposedRules: ") for l in lines))
-        self.assertIn("proposedRulesTotal: 1", lines)
-        self.assertNotIn("left out", whole)
-
-    def test_no_cut_no_note(self):
-        out = view.render(VIEW, "t", "a")
-        self.assertNotIn("left out", out)
-
-    def test_header_says_get_started_was_already_called(self):
-        out = view.render(VIEW, "t", "hermes/abc")
-        header = out.splitlines()[0]
-        self.assertIn(f"this is the result of get_started({{ {WORD}: 't', agent: 'hermes/abc' }})", header)
-        self.assertIn("already called for you at session start", header)
-        self.assertIn("do not call it again this session", header)
-        self.assertIn("The rules below are binding", header)
-
-
-class SetupTest(unittest.TestCase):
-    def setUp(self):
-        self.fake = Fake()
-        self.addCleanup(self.fake.close)
-        self._env = dict(os.environ)
-        self.addCleanup(lambda: (os.environ.clear(), os.environ.update(self._env)))
-        for k in (bl.KEY_ENV, bl.DOMAIN_ENV, bl.URL_ENV):
-            os.environ.pop(k, None)
-        SAVED["config"].clear()
-        SAVED["env"].clear()
-
-    def run_setup(self, home, cfg, key, *answers):
-        from unittest import mock
-        with mock.patch("getpass.getpass", return_value=key) as gp, \
-                mock.patch("builtins.input", side_effect=list(answers)) as inp:
-            bl.BrainctxProvider().post_setup(home, cfg)
-        return gp, inp
-
-    def test_post_setup_writes_three_keys(self):
-        with tempfile.TemporaryDirectory() as home:
-            cfg = {"memory": {"memory_enabled": True, "user_profile_enabled": True}}
-            self.run_setup(home, cfg, "synapse_secret", "mydomain", self.fake.url)
-        self.assertIs(SAVED["config"][0], cfg)
-        self.assertIs(cfg["memory"]["memory_enabled"], False)
-        self.assertIs(cfg["memory"]["user_profile_enabled"], False)
-        self.assertEqual(cfg["skills"]["create_dir"], str(Path(home) / f"skills-{bl.client.NAME}"))
-        self.assertEqual(cfg["memory"]["provider"], bl.client.NAME)
-        self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_secret")
-        self.assertEqual(SAVED["env"][SAVED_ENV][0], "mydomain")
-        self.assertTrue(SAVED["env"][bl.KEY_ENV][1].endswith(".env"))
-        self.assertEqual(self.fake.calls[0][0], "Bearer synapse_secret")   # the connection check
-
-    def test_rerun_prompts_with_current_values_as_defaults(self):
-        os.environ.update({bl.KEY_ENV: "synapse_current1234", bl.DOMAIN_ENV: "olddom", bl.URL_ENV: self.fake.url})
-        with tempfile.TemporaryDirectory() as home:
-            gp, inp = self.run_setup(home, {}, "", "", "")          # all blank: keep everything
-        self.assertIn("current: ...1234", gp.call_args[0][0])
-        self.assertIn("[olddom]", inp.call_args_list[0][0][0])
-        self.assertIn(f"[{self.fake.url}]", inp.call_args_list[1][0][0])
-        self.assertEqual(SAVED["env"][bl.KEY_ENV][0], "synapse_current1234")
-        self.assertEqual(SAVED["env"][SAVED_ENV][0], "olddom")
-        self.assertEqual(len(SAVED["config"]), 1)
-
-    def test_without_domain_or_key_changes_nothing(self):
-        for key, dom in (("synapse_k", ""), ("", "dom")):
-            cfg = {}
-            self.run_setup(tempfile.gettempdir(), cfg, key, dom, self.fake.url)
-            self.assertEqual((SAVED["config"], SAVED["env"], cfg), ([], {}, {}))
-        self.assertEqual(self.fake.calls, [])
-
-    def test_rejected_key_or_unknown_domain_changes_nothing(self):
-        for status, body in ((401, "{}"), (200, json.dumps({"jsonrpc": "2.0", "id": 1, "result": {
-                "isError": True, "content": [{"type": "text", "text": "{\"code\":\"working_domain_not_found\"}"}]}}))):
-            self.fake.status, self.fake.body = status, body
-            cfg = {}
-            self.run_setup(tempfile.gettempdir(), cfg, "synapse_k", "dom", self.fake.url)
-            self.assertEqual((SAVED["config"], SAVED["env"], cfg), ([], {}, {}))
-
-    def test_unreachable_connection_check_still_saves(self):
-        with tempfile.TemporaryDirectory() as home:
-            self.run_setup(home, {}, "synapse_k", "dom", "http://127.0.0.1:1/mcp")
-        self.assertEqual(len(SAVED["config"]), 1)
-        self.assertEqual(SAVED["env"][SAVED_ENV][0], "dom")
 
 
 if __name__ == "__main__":

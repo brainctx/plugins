@@ -14,10 +14,7 @@ from test_skills import skill_text
 NEW_DIR = ti.REPO / "hermes-brainctx"
 
 
-NEW_REPLY = {"guidance": "start",
-             "you": {"rules": [{"content": "USER RULE"}]},
-             "workingSpace": {"slug": "t", "rules": [{"content": "T RULE"}]},
-             "otherSpaces": ["beta"]}
+NEW_REPLY = {"prompt": "USER RULE\nT RULE", "rules": "USER RULE\nT RULE"}
 # What a server that does not know `space` answers: it drops the argument, so only the map.
 NO_SPACE_REPLY = {"guidance": "call again", "you": {"rules": [{"content": "USER RULE"}]}, "otherDomains": ["t"]}
 
@@ -73,7 +70,8 @@ class SpaceTest(ti.Helpers):
                                ({"BRAINCTX_SPACE": "one", "BRAINCTX_DOMAIN": "two"}, "one")):
             srv.calls.clear()
             self.assertEqual(self.loaded(m, srv, **settings).state, m.State.LOADED, settings)
-            self.assertEqual(srv.calls[0][1]["params"]["arguments"], {"space": want, "agent": "hermes/234567"})
+            self.assertEqual(srv.calls[0][1]["params"]["arguments"], {"space": want, "agent": "hermes/234567",
+                                                                     "promptBytes": mock.ANY})
         self.env(BRAINCTX_API_KEY="k", BRAINLINK_DOMAIN="t", BRAINLINK_SPACE="t")
         self.assertFalse(m.BrainctxProvider().is_available())
 

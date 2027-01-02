@@ -127,5 +127,10 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float | None =
     return data
 
 
-def get_started(url: str, key: str, domain: str, agent: str, timeout: float | None = None) -> dict:
-    return call_tool(url, key, "get_started", {"domain": domain, "agent": agent}, timeout)
+def get_started(url: str, key: str, domain: str, agent: str, prompt_bytes: int, timeout: float | None = None) -> str:
+    """The entry as prompt text of at most `prompt_bytes` UTF-8 bytes, rules first."""
+    view = call_tool(url, key, "get_started", {"domain": domain, "agent": agent, "promptBytes": prompt_bytes}, timeout)
+    prompt = view.get("prompt")
+    if isinstance(prompt, str) and prompt:
+        return prompt
+    raise BadReply("get_started returned no prompt")

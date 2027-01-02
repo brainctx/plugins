@@ -75,7 +75,7 @@ class LimitTest(Base):
             p.on_session_switch("s2", reason="compression")
             p.on_session_switch("s2", reset=False, rewound=True)   # /undo
             p.on_session_switch("s3", reset=True, reason="new_session")
-        self.assertEqual([c.args[4] for c in spy.call_args_list], [0.1, 0.1, 5])
+        self.assertEqual([c.args[5] for c in spy.call_args_list], [0.1, 0.1, 5])
         self.assertEqual(p.state, bl.State.LOADED)
 
 

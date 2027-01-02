@@ -583,7 +583,7 @@ class ProviderSyncTest(unittest.TestCase):
         brain = FakeBrain()
         self.addCleanup(brain.close)
         brain.tool_orig = brain.tool
-        brain.tool = lambda n, a: ({test_provider.WORKING: {"rules": [{"content": "R1"}]}}, False) if n == "get_started" else brain.tool_orig(n, a)
+        brain.tool = lambda n, a: ({"prompt": "R1", "rules": "R1"}, False) if n == "get_started" else brain.tool_orig(n, a)
         return brain
 
     def test_initialize_does_not_wait_for_sync_and_end_syncs(self):

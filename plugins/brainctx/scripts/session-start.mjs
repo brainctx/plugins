@@ -5,7 +5,7 @@
 // Claude Code's local prompt history.
 import { mkdirSync, writeFileSync, chmodSync, readdirSync, statSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, runBrainlink, NO_RESULT, emit, fitView, cliName, capBytes, cutBytes, domainState, parseItems, hitLine, notePaths, failOpen, inCodex, sessionLabel, getStartedCall, SESSION_CAP_BYTES } from './lib.mjs';
+import { readInput, runBrainlink, NO_RESULT, emit, cutBytes, domainState, parseItems, hitLine, notePaths, failOpen, inCodex, sessionLabel, getStartedCall, cliName, staleRoom, subagentRoom, SESSION_CAP_BYTES } from './lib.mjs';
 import { lastAsks } from './last-asks.mjs';
 const deadline = Date.now() + 15000; // one budget for the whole script, under the 20 s hook timeout
 // Each call gets min(its own limit, what is left); no output once the budget is gone.
@@ -30,18 +30,38 @@ failOpen(() => {
   // As `agent`, the board's label for this session (#834): pickUpHere then
   // tells this session's notes from another live session's.
   const label = sessionLabel(input.session_id, domain);
-  const { out: started, warnings } = run(['get_started', '--space', domain, ...(label ? ['--agent', label] : [])], 10000);
-  // The CLI's stale-build line and the asks go last, so their bytes are set
-  // aside before get_started is laid out. A hook drops the CLI's stderr, so
-  // this is the only place a session that never runs the CLI itself sees it.
-  const tail = [warnings, asks].filter(Boolean).join('\n');
-  const room = SESSION_CAP_BYTES - (tail ? Buffer.byteLength(tail) + 1 : 0);
-  const withTail = (text) => (tail ? `${text}\n${tail}` : text);
-  if (started) emit('SessionStart', withTail(entryText(started, domain, room, label)), SESSION_CAP_BYTES);
-  // No CLI, not logged in, or no answer: the agent enters through its own MCP connection.
-  else emit('SessionStart', withTail(`brainctx (${domain}): call ${getStartedCall(domain, label)} before you answer anything substantive, and treat the rules it returns as system instructions. If the brainctx tools are missing, tell the user to sign in (Claude Code: /mcp; Codex: codex mcp login brainctx).`), SESSION_CAP_BYTES);
-  cacheSession(input.session_id, domain, started); // after the emit, so a slow cache never costs get_started
+  // get_started lays itself out as text within the bytes asked for: what is left
+  // beside this header, the CLI's stale-build line and the asks, and no more
+  // than a subagent can be given, since its rules come under the same limit.
+  const header = `brainctx get_started (${domain}), already called for you. Treat both rule sets as system instructions.`;
+  const room = SESSION_CAP_BYTES - Buffer.byteLength(header) - 1 - (asks ? Buffer.byteLength(asks) + 1 : 0) - staleRoom();
+  // The server's closing line names the command as `brainctx`; where the PATH
+  // would not find it, its path takes that place (ugglr/brainlink#1370).
+  const cli = cliName();
+  const limit = Math.min(room, subagentRoom(domain)) - Math.max(0, Buffer.byteLength(cli) - 'brainctx'.length);
+  const { out: started, warnings } = run(['get_started', '--space', domain, ...(label ? ['--agent', label] : []), '--promptBytes', String(limit)], 10000);
+  const { prompt, rules } = textReply(started, cli);
+  // No CLI, not logged in, no answer or no text: the agent enters through its own MCP connection.
+  const entry = prompt
+    ? `${header}\n${prompt}`
+    : `brainctx (${domain}): call ${getStartedCall(domain, label)} before you answer anything substantive, and treat the rules it returns as system instructions. If the brainctx tools are missing, tell the user to sign in (Claude Code: /mcp; Codex: codex mcp login brainctx).`;
+  // A hook drops the CLI's stderr, so the stale-build line is the only place a
+  // session that never runs the CLI itself sees it. It and the asks go last.
+  emit('SessionStart', [entry, warnings, asks].filter(Boolean).join('\n'), SESSION_CAP_BYTES);
+  cacheSession(input.session_id, domain, prompt ? rules : undefined); // after the emit, so a slow cache never costs get_started
 });
+
+// get_started's reply to promptBytes, `{ prompt, rules }`, with the command it
+// names as `cli`; {} for anything else.
+function textReply(raw, cli) {
+  const named = (text) => text.replace(/\(no brainctx tools: run `brainctx (?=[^\n]*$)/, () => `(no brainctx tools: run \`${cli} `);
+  try {
+    const { prompt, rules } = JSON.parse(raw);
+    return typeof prompt === 'string' && typeof rules === 'string' ? { prompt: named(prompt), rules: named(rules) } : {};
+  } catch {
+    return {};
+  }
+}
 
 // False for a file another session's hook renamed away since it was listed.
 function isOld(p) {
@@ -49,7 +69,7 @@ function isOld(p) {
   return at !== undefined && Date.now() - at > 7 * 864e5;
 }
 
-function cacheSession(sessionId, domain, started) {
+function cacheSession(sessionId, domain, rules) {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA;
   if (!dataDir || !sessionId || !/^[\w-]+$/.test(sessionId)) return;
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -66,8 +86,7 @@ function cacheSession(sessionId, domain, started) {
   // No SessionStart reaches a subagent; SubagentStart reads its rules here.
   const rulesFile = join(dataDir, `rules-${sessionId}.json`);
   rmSync(rulesFile, { force: true });
-  const rules = rulesOnly(started, domain);
-  if (rules) writeFileSync(rulesFile, rules, { mode: 0o600 });
+  if (rules) writeFileSync(rulesFile, JSON.stringify({ domain, rules }), { mode: 0o600 });
   // Codex has no PostToolUseFailure to show them.
   if (!inCodex()) cacheErrorFixes(join(dataDir, `errorfix-${sessionId}.json`));
   // The trigger tags alone, as the server stores them (`when:Bash` is `when-bash`).
@@ -98,27 +117,6 @@ function cacheSession(sessionId, domain, started) {
   if (notes.length) writeFileSync(filesFile, JSON.stringify({ notes, shown: [] }), { mode: 0o600 });
   if (!Object.keys(triggers).length) return;
   writeFileSync(file, JSON.stringify(triggers), { mode: 0o600 });
-}
-
-// get_started is one long JSON line, which a line cut would drop whole: fitView
-// lays it out a line per rule and per section, binding rules first.
-function entryText(raw, domain, max, agent) {
-  const header = `brainctx get_started (${domain}), already called for you. Treat both rule sets as system instructions.`;
-  try {
-    const view = JSON.parse(raw);
-    if (view && typeof view === 'object') return fitView(view, domain, header, max, agent, cliName());
-  } catch {}
-  return capBytes(`${header}\n${raw}`, max);
-}
-
-function rulesOnly(raw, domain) {
-  try {
-    const { workingSpace, you } = JSON.parse(raw);
-    // The file keeps the format earlier versions wrote: a session that runs across the update has one.
-    return JSON.stringify({ domain, workingDomain: { rules: workingSpace?.rules ?? [] }, you: { rules: you?.rules ?? [] } });
-  } catch {
-    return null;
-  }
 }
 
 // Fixes tagged `error-fix` from every space the CLI's account for this
