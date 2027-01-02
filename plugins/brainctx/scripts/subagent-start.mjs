@@ -3,7 +3,7 @@
 // call per subagent.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readInput, emit, fitView, cliName, failOpen, liveRules, sessionLabel, SESSION_CAP_BYTES } from './lib.mjs';
+import { readInput, emit, failOpen, sessionLabel, getStartedCall, subagentHeader, SESSION_CAP_BYTES } from './lib.mjs';
 
 failOpen(() => {
   const input = readInput();
@@ -12,15 +12,13 @@ failOpen(() => {
   const dir = process.env.CLAUDE_PLUGIN_DATA;
   if (!dir || !/^[\w-]+$/.test(input.session_id ?? '')) return;
   const raw = readFileSync(join(dir, `rules-${input.session_id}.json`), 'utf8');
-  // The file's keys are the old words (session-start.mjs).
-  const { domain, workingDomain, ...rules } = JSON.parse(raw);
-  if (workingDomain) rules.workingSpace = { ...workingDomain, rules: liveRules(workingDomain.rules) };
-  if (rules.you) rules.you = { ...rules.you, rules: liveRules(rules.you.rules) };
-  // #872: the parent's label, so get_started reads the parent's live note as
-  // this subagent's own work, not another session's. The session id is
-  // checked above, so there always is one.
+  const { domain, rules } = JSON.parse(raw);
+  // The session id is checked above, so there always is a label.
   const label = sessionLabel(input.session_id, domain);
-  const ask = ` Your parent session is '${label}': pass that as agent on get_started, update_project_state and saves tagged handoff.`;
-  const header = `brainctx (${domain}): binding rules for this subagent; where the two sets conflict, the space's win. Durable findings (a decision, a measurement, a blocker): save them if you have brainctx tools, else include them in your report.${ask}`;
-  emit('SubagentStart', fitView(rules, domain, header, SESSION_CAP_BYTES, label, cliName()), SESSION_CAP_BYTES);
+  // Not text: a session that runs across the update cached the rules as objects.
+  const text =
+    typeof rules === 'string'
+      ? `${subagentHeader(domain, label)}\n${rules}`
+      : `brainctx (${domain}): call ${getStartedCall(domain, label)} for the binding rules before you act.`;
+  emit('SubagentStart', text, SESSION_CAP_BYTES);
 });

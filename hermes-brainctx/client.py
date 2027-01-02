@@ -132,8 +132,12 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float | None =
     return data
 
 
-def get_started(url: str, key: str, domain: str, agent: str, timeout: float | None = None) -> dict:
-    view = call_tool(url, key, "get_started", {"space": domain, "agent": agent}, timeout)
+def get_started(url: str, key: str, domain: str, agent: str, prompt_bytes: int, timeout: float | None = None) -> str:
+    """The entry as prompt text of at most `prompt_bytes` UTF-8 bytes, rules first."""
+    view = call_tool(url, key, "get_started", {"space": domain, "agent": agent, "promptBytes": prompt_bytes}, timeout)
+    prompt = view.get("prompt")
+    if isinstance(prompt, str) and prompt:
+        return prompt
     if "workingSpace" not in view:     # a server that does not know `space` drops it
         raise NoSpace(f"the server did not load space '{domain}'; it may not know spaces yet")
-    return view
+    raise BadReply("get_started returned no prompt")

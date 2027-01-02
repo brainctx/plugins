@@ -116,6 +116,12 @@ export function staleWarning(cli, stderr) {
   }
   return `Warning: this ${basename(cli)} build is older than its source, so recent fixes are missing.${rebuild}`;
 }
+// The most bytes the warning and its newline can take, known before the call, so
+// get_started can be asked for what is left.
+export function staleRoom() {
+  const cli = cliPath();
+  return cli ? Buffer.byteLength(staleWarning(cli, 'Warning: this brainctx build is older than its source')) + 1 : 0;
+}
 export const NO_RESULT = { out: null, warnings: '' };
 
 // Run `brainctx <args>`. `out` is stdout, or null on a missing CLI, timeout,
@@ -185,171 +191,17 @@ export function capBytes(text, max) {
   return out.length ? `${out.join('\n')}\n${CUT_NOTE}` : '';
 }
 
-// get_started as whole lines in priority order: the binding rule sets one rule
-// per line, then the inbox count and its hint (a key notice is a security alert),
-// then the resume point (pickUpHere), open threads, projects, stale
-// projects, the people map, then everything else in the order get_started sent
-// it. Over `max`, a rule is kept whole or left out, and every other section too,
-// so no cut lands inside either. Two fall back to a short form first: checkpoints
-// and skills to their slugs, the people map to howToKeep and subject names. The
-// map ranks below projects so a large one never pushes out threads or projects,
-// and above checkpoints so its short form survives a tight limit.
-// A cut ends with cutNote, which names the sections left out.
-const RULE_SETS = [
-  ['workingSpace.rules', 'binding here; they win over you.rules on conflict'],
-  ['you.rules', 'binding in every space'],
-];
-// Listing proposed rules marks them shown to the user, which unlocks the confirm:
-// their lines are joined into one section, `proposedRules`, kept or cut whole.
-const PROPOSED = ['proposedRulesHint', 'proposedRules', 'proposedRulesTotal'];
-const NEXT = [
-  'inbox',
-  'inboxHint',
-  'proposedRules',
-  'workingSpace.team',
-  'workingSpace.pickUpHere',
-  'workingSpace.openThreads',
-  'workingSpace.projects',
-  'workingSpace.staleProjects',
-  'you.map',
-  'workingSpace.pointers',
-  'workingSpace.checkpoints',
-  'skills',
-  'fromSubagents',
-  'workingSpace.lastWrite',
-  'guidance',
-  'workingSpace.alsoLeftOff',
-];
-
 // get_started as the agent should call it: with this session's label, if any.
 export const getStartedCall = (domain, agent) => `get_started({ space: '${domain}'${agent ? `, agent: '${agent}'` : ''} })`;
 
-// Names beyond NAMES_MAX bytes are replaced by a count, so the note stays small
-// enough for any hook to carry.
-const NAMES_MAX = 400;
-const cutNote = (domain, rules, names, agent, cli) => {
-  const call = `${getStartedCall(domain, agent)} (no brainctx tools: run \`${cli} get_started --space ${domain}${agent ? ` --agent ${agent}` : ''}\`)`;
-  const list = names.join(', ');
-  const named = Buffer.byteLength(list) <= NAMES_MAX;
-  const n = names.length;
-  const count = `${n} ${rules ? 'other ' : ''}section${n === 1 ? ' was' : 's were'} left out`;
-  if (rules) return `[brainctx: ${rules} binding rule${rules === 1 ? ' was' : 's were'} left out to fit the hook limit. Call ${call} now to read them, and follow them before acting.${n ? (named ? ` Also left out: ${list}.` : ` ${count[0].toUpperCase()}${count.slice(1)}.`) : ''}]`;
-  return named ? `[brainctx: left out to fit the hook limit: ${list}. ${call} returns them.]` : `[brainctx: ${count} to fit the hook limit. ${call} returns them.]`;
-};
-
-// Bookkeeping of the reply itself, not context: never shown, never named as
-// left out. The header names the space and the rule headings the precedence.
-const META = new Set([
-  'you.rulesTotal',
-  'you.rulesPrecedence',
-  'workingSpace.slug',
-  'workingSpace.name',
-  'workingSpace.rulesTotal',
-  'workingSpace.rulesPrecedence',
-  'workingSpace.topGoalsTotal',
-  'workingSpace.hint',
-  'enteredAt',
-  'since',
-  'includeHint',
-]);
-
-// A rule as the model follows it: its text, then in parentheses the mark when
-// the user did not say it, its scope and its expiry (#622, worded as the
-// server's own rendering), so a one-off reads as one. No slug: a session
-// follows its rules in every reply and edits one almost never, and
-// search({ tags: ['always-on'] }) names them when it does. A rule of several
-// lines stays one list item, note included: its later lines are indented, so
-// none can read as the next rule or as a section. Anything that is not a rule
-// with text is shown as it came, never dropped.
-const ruleNote = (r) =>
-  [r.basis && `basis: ${r.basis}`, r.scope && `scope: ${r.scope}`, r.expiresAt && `expires ${r.expiresAt}`].filter(Boolean).join('; ');
-const ruleLine = (r) => {
-  if (typeof r?.content !== 'string') return JSON.stringify(r);
-  const note = ruleNote(r);
-  return `- ${(note ? `${r.content} (${note})` : r.content).replace(/\r\n?|\n/g, '\n  ')}`;
-};
-// A rule whose expiry has passed binds nothing (#622); the cache SessionStart
-// wrote can outlive it within a session.
-export const liveRules = (rules) =>
-  Array.isArray(rules) ? rules.filter((r) => !(r?.expiresAt && Date.parse(r.expiresAt) <= Date.now())) : rules;
-
-// Checkpoints and skills that do not fit whole keep their slugs: a slug says
-// when to pull its page, at a fraction of the bytes. Null when there are no slugs to keep.
-const SLUGS_ONLY = new Set(['workingSpace.checkpoints', 'skills']);
-const slugsLine = (name, items) =>
-  SLUGS_ONLY.has(name) && Array.isArray(items) && items.every((i) => typeof i?.slug === 'string')
-    ? `${name} (triggers were cut to fit the hook limit; get_page one before the work its name describes): ${JSON.stringify(items.map((i) => i.slug))}`
-    : null;
-
-// The people map that does not fit whole keeps howToKeep (the instruction to
-// who a name and keep its card) and the subject names, and drops the rest.
-const mapLine = (name, map) =>
-  name === 'you.map' && map && typeof map.howToKeep === 'string' && Array.isArray(map.subjects) && map.subjects.every((x) => typeof x?.subject === 'string')
-    ? `${name} (subject details were cut to fit the hook limit; who a name for its card): ${JSON.stringify({
-        howToKeep: map.howToKeep,
-        subjects: map.subjects.map((x) => x.subject),
-        ...(map.omitted !== undefined && { omitted: map.omitted }),
-      })}`
-    : null;
-
-export function fitView(view, domain, header, max, agent, cli = CLI_NAME) {
-  const sections = new Map();
-  const add = (name, value) => META.has(name) || sections.set(name, value);
-  for (const [k, v] of Object.entries(view)) {
-    if ((k === 'you' || k === 'workingSpace') && v && typeof v === 'object') {
-      for (const [s, sv] of Object.entries(v)) add(`${k}.${s}`, sv);
-    } else add(k, v);
-  }
-  const lineOf = new Map([...sections].map(([n, v]) => [n, `${n}: ${JSON.stringify(v)}`]));
-  const proposed = PROPOSED.filter((n) => sections.has(n));
-  if (proposed.length) {
-    lineOf.set('proposedRules', proposed.map((n) => lineOf.get(n)).join('\n'));
-    const list = sections.get('proposedRules');
-    for (const n of proposed) sections.delete(n);
-    sections.set('proposedRules', list);
-  }
-  const rules = RULE_SETS.map(([name, why]) => {
-    const items = sections.get(name);
-    return [`${name} (${why}):`, Array.isArray(items) ? items : []];
-  });
-  const ruleNames = RULE_SETS.map(([name]) => name);
-  const rest = [...NEXT.filter((n) => sections.has(n)), ...[...sections.keys()].filter((n) => !NEXT.includes(n) && !ruleNames.includes(n))];
-  const fit = (budget) => {
-    const lines = [];
-    let left = budget;
-    const take = (line) => {
-      const b = Buffer.byteLength(line) + 1;
-      if (b > left) return false;
-      lines.push(line);
-      left -= b;
-      return true;
-    };
-    take(header);
-    let rulesLeftOut = 0;
-    for (const [title, items] of rules) {
-      // No heading, no rules under it: they would read as the other set's.
-      if (!take(title)) rulesLeftOut += items.length;
-      else for (const r of items) if (!take(ruleLine(r))) rulesLeftOut++;
-    }
-    const namesLeftOut = rest.filter((n) => {
-      if (take(lineOf.get(n))) return false;
-      const short = slugsLine(n, sections.get(n)) ?? mapLine(n, sections.get(n));
-      return !(short && take(short));
-    });
-    return { lines, rulesLeftOut, namesLeftOut };
-  };
-  const whole = fit(max);
-  if (whole.rulesLeftOut === 0 && whole.namesLeftOut.length === 0) return whole.lines.join('\n');
-  // The note's size depends on what it names, which depends on the room left
-  // for it: refit with the room the last note needed until the note fits. It settles
-  // because `room` strictly increases and is bounded by the largest note.
-  const size = (r) => Buffer.byteLength(cutNote(domain, r.rulesLeftOut, r.namesLeftOut, agent, cli)) + 1;
-  for (let room = size(whole); ; ) {
-    const cut = fit(max - room);
-    if (size(cut) <= room) return [...cut.lines, cutNote(domain, cut.rulesLeftOut, cut.namesLeftOut, agent, cli)].join('\n');
-    room = size(cut);
-  }
-}
+// SubagentStart's line above the cached rules. SessionStart asks for rules that
+// fit under its largest form, so none is ever cut.
+export const subagentHeader = (domain, label) =>
+  // #872: the parent's label, so get_started reads the parent's live note as
+  // this subagent's own work, not another session's.
+  `brainctx (${domain}): binding rules for this subagent; where the two sets conflict, the space's win. Durable findings (a decision, a measurement, a blocker): save them if you have brainctx tools, else include them in your report. Your parent session is '${label}': pass that as agent on get_started, update_project_state and saves tagged handoff.`;
+// A label is at most LABEL_MAX UTF-16 units, each at most 3 bytes of UTF-8.
+export const subagentRoom = (domain) => SESSION_CAP_BYTES - Buffer.byteLength(subagentHeader(domain, '')) - LABEL_MAX * 3 - 1;
 
 // `text` within `max` UTF-8 bytes, cut on a character boundary and marked '...'.
 export function cutBytes(text, max) {

@@ -102,8 +102,8 @@ class BrainctxProvider(MemoryProvider):
         """One get_started call mapped to a Block. Never raises."""
         agent = self._agent()
         try:
-            v = client.get_started(self._url, self._key, self._domain, agent, timeout)
-            return Block(State.LOADED, view.render(v, self._domain, agent))
+            text = client.get_started(self._url, self._key, self._domain, agent, view.room(self._domain, agent), timeout)
+            return Block(State.LOADED, f"{view.header(self._domain, agent)}\n{text}")
         except client.Rejected:
             return Block(State.REJECTED, _notice(State.REJECTED, self._domain, agent))
         except client.TooSlow:
@@ -200,7 +200,7 @@ class BrainctxProvider(MemoryProvider):
             print(f"\n  brainctx needs {missing}. Nothing was changed; run setup again.\n")
             return
         try:
-            client.get_started(url, key, domain, "hermes/setup")
+            client.get_started(url, key, domain, "hermes/setup", view.room(domain, "hermes/setup"))
             print("  Connected to brainctx.")
         except client.TooSlow:
             print("  Warning: brainctx was too slow to answer, so the key and domain were not checked. Saving anyway.")

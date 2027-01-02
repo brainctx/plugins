@@ -21,7 +21,7 @@ A full key does everything below. A bot key (new) loads your rules, resume point
 
 ## What it does
 
-- At session start it makes one `get_started` call (20 s timeout, and the chat waits for it; 5 s for the refetch after a compression or an undo) and puts the result in the system prompt: your rules first (labelled binding), then the inbox count and its hint, then the proposed rules awaiting the user's confirmation with their hint and total, then the resume point, threads and the rest. Over 12,000 bytes, whole trailing sections are dropped and named in one closing line.
+- At session start it makes one `get_started` call (20 s timeout, and the chat waits for it; 5 s for the refetch after a compression or an undo) and puts the text the server laid out (`promptBytes`) in the system prompt under one header line, 12,000 bytes in all: your rules first (labelled binding), then the resume point, threads and the rest, each whole or left out, with a closing line naming what was left out. A reply without that text counts as an error.
 - A new or resumed session refetches. A failed refetch keeps the previous text, unless the server did not load the space: then the notice below replaces it.
 - Cron runs get the same text.
 - Failures never raise. The prompt gets one line instead: key rejected, brainctx too slow to answer or could not be reached (call `get_started` yourself, do not treat memory as empty), the error brainctx returned, or that the server did not load the space (one that does not know spaces yet), in which case skills are not synced either. A missing key or space keeps the provider inactive.
