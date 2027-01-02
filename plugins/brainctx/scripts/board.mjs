@@ -23,10 +23,16 @@
 // after that: two machines on one login are two sessions. SessionStart passes
 // it to get_started as `agent`, and the start line asks the agent to pass it
 // on its resume writes (#834).
+// Claims held for hours (`you.oldClaims.keys`) are shown on a start or a main
+// tick with the call that releases one, in the hook's own words, never the
+// server's `note`. A key is untold or told (`toldOld`): it turns told when a
+// line naming it is shown, and untold again when a start or main tick no
+// longer has it listed, so a later claim of it is told. A subagent's tick
+// neither tells nor changes that.
 // State per session and domain is board-<sid>-<domain>.json: the label, the
 // cursor the last read returned (`next`), the ids already shown (a poll
 // reaches a little before `since`), the posts for this session still to
-// show, `toldNewer` once the newer-release line was shown, and `disabled`
+// show, `toldOld`, `toldNewer` once the newer-release line was shown, and `disabled`
 // once the server refused a check-in (see checkin()).
 // The space comes from BRAINCTX_SPACE (else its old names) or .brainctx, as for every hook,
 // and a check-in is a write the user's own key is allowed to make there.
@@ -46,6 +52,8 @@ const START_CAP_BYTES = 2048;
 const KEEP_IDS = 100;
 // Posts for this session kept to show next tick, at most.
 const KEEP_WAITING = 20;
+// A claim's key whole, since releasing it takes the whole one: the server takes 200 characters, of 3 bytes at most.
+const KEY_BYTES = 602;
 // The plugin's version, read once from its own plugin.json next to the
 // scripts. Unreadable, or not in the form the server takes: none is sent.
 const VERSION_RE = /^[0-9A-Za-z.+-]{1,32}$/;
@@ -128,6 +136,23 @@ function main() {
   // Claims this session lost by being away more than 24 hours. Everything
   // else a resume brings back is already in the board view and the posts.
   const expired = [...(seen.expired || []), ...expiredOf(view)].map((k) => quote(k, 80));
+  const old = stringsOf(view.you?.oldClaims?.keys);
+  const toldOld = (seen.toldOld || []).filter((k) => old.includes(k));
+  const untold = old.filter((k) => !toldOld.includes(k));
+  // How many of `untold` the rendered line names.
+  let naming = 0;
+  const oldLine = (max) => {
+    const call = `brainctx_write({ tool: 'board_claim', args: { space: '${domain}', session: '${session}', key, release: true } })`;
+    let line;
+    for (naming = untold.length; naming > 0; naming--) {
+      const keys = untold.slice(0, naming).map((k) => quote(k, KEY_BYTES)).join(', ');
+      const more = untold.length - naming;
+      line = `Claims held for hours: ${keys}${more ? `, ${more} more` : ''}. Release what is finished: ${call}.`;
+      // With no room for even one key the line stays too long and is not shown.
+      if (Buffer.byteLength(line) <= max || naming === 1) break;
+    }
+    return line;
+  };
   const now = Date.parse(view.now) || Date.now();
   // Held from last tick first, then the new ones (the server sent only
   // posts for this session; the filter keeps an older server's others out).
@@ -144,6 +169,7 @@ function main() {
   // each a whole line, within the hook's budget.
   const entries = [
     ...(expired.length ? [{ render: (max) => expiredLine(expired, max) }] : []),
+    ...(untold.length ? [{ old: true, render: oldLine }] : []),
     ...mine.map((p) => ({ post: p, render: (max) => postLine(p, now, Math.min(POST_LINE_BYTES, max)) })),
     ...claims.map((c) => ({
       claim: true,
@@ -195,8 +221,10 @@ function main() {
   const unshown = mine.filter((p) => !shownPosts.includes(p));
   const waiting = unshown.slice(0, KEEP_WAITING);
   const pulled = pulledLine(unshown.length - waiting.length, toAll, claims.length - count('claim'), sessions.length - count('session'));
+  if (count('old')) toldOld.push(...untold.slice(0, naming));
   if (stateFile) {
     store(stateFile, {
+      ...(toldOld.length ? { toldOld } : {}),
       since: typeof view.next === 'string' ? view.next : seen.since,
       posts: [...shownPosts.map((p) => p.id).reverse(), ...seen.posts].slice(0, KEEP_IDS),
       waiting,
@@ -227,8 +255,11 @@ function sessionLine(s, now, max) {
 }
 
 function expiredOf(view) {
-  const k = view?.you?.resumed?.expired;
-  return Array.isArray(k) ? k.filter((x) => typeof x === 'string') : [];
+  return stringsOf(view?.you?.resumed?.expired);
+}
+
+function stringsOf(v) {
+  return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
 }
 
 // Whole quoted keys while the line fits `max` bytes, then ", N more"; the
@@ -360,6 +391,7 @@ function load(f) {
       posts: Array.isArray(s.posts) ? s.posts : [],
       waiting: Array.isArray(s.waiting) ? s.waiting.filter((p) => p && typeof p.id === 'string') : [],
       ...(Array.isArray(s.expired) ? { expired: s.expired.filter((k) => typeof k === 'string').slice(0, 100) } : {}),
+      ...(Array.isArray(s.toldOld) ? { toldOld: stringsOf(s.toldOld) } : {}),
       ...(s.toldNewer === true ? { toldNewer: true } : {}),
       ...(typeof s.disabled === 'string' ? { disabled: s.disabled } : {}),
     };
