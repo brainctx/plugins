@@ -223,7 +223,7 @@ class ProviderTest(unittest.TestCase):
         self.fake.body = "oops"
         self.p.initialize("s1234567")
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
-        self.assertIn("brainctx: unreachable", self.p.system_prompt_block())
+        self.assertIn("brainctx: could not be reached", self.p.system_prompt_block())
         self.assertIn("get_started", self.p.system_prompt_block())
 
     def test_unreachable_dead_port(self):
@@ -231,11 +231,11 @@ class ProviderTest(unittest.TestCase):
         self.p.initialize("s1234567")
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
 
-    def test_unreachable_timeout(self):
+    def test_silent_server_is_too_slow(self):
         from brainctx_hermes import client
-        old = client.TIMEOUT_S
-        client.TIMEOUT_S = 0.2
-        self.addCleanup(setattr, client, "TIMEOUT_S", old)
+        old = client.START_TIMEOUT_S
+        client.START_TIMEOUT_S = 0.2
+        self.addCleanup(setattr, client, "START_TIMEOUT_S", old)
         import socket
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
@@ -243,7 +243,7 @@ class ProviderTest(unittest.TestCase):
         self.addCleanup(s.close)
         os.environ[bl.URL_ENV] = f"http://127.0.0.1:{s.getsockname()[1]}/mcp"
         self.p.initialize("s1234567")
-        self.assertEqual(self.p.state, bl.State.UNREACHABLE)
+        self.assertEqual(self.p.state, bl.State.TOO_SLOW)
 
     def test_error_reply_names_it(self):
         self.fake.body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {
@@ -278,7 +278,7 @@ class ProviderTest(unittest.TestCase):
         self.p.initialize("s1234567")
         self.p.on_session_switch("s7654321")
         self.assertEqual(self.p.state, bl.State.UNREACHABLE)
-        self.assertIn("unreachable", self.p.system_prompt_block())
+        self.assertIn("could not be reached", self.p.system_prompt_block())
 
 
 class NextOrderTest(unittest.TestCase):

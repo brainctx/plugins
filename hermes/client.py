@@ -1,5 +1,6 @@
 """One JSON-RPC tools/call to brainctx's stateless /mcp endpoint. Stdlib only."""
 import json
+import socket
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,6 +24,7 @@ PREFIX = NAME.upper() + "_"      # BRAINLINK_ or BRAINCTX_: the setting names fo
 
 DEFAULT_URL = "https://mcp.brainctx.com/mcp"
 TIMEOUT_S = 5
+START_TIMEOUT_S = 20     # get_started when a session starts, and setup's check
 
 
 class Rejected(Exception):
@@ -39,6 +41,10 @@ class BotKey(Exception):
 
 class Unreachable(Exception):
     """Timeout, network failure, or a 5xx."""
+
+
+class TooSlow(Unreachable):
+    """No answer within the limit."""
 
 
 class BadReply(Exception):
@@ -61,19 +67,20 @@ def _payload(raw: str) -> dict:
     return json.loads(raw)
 
 
-def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOUT_S) -> dict:
+def call_tool(url: str, key: str, name: str, args: dict, timeout: float | None = None) -> dict:
     """One bearer tools/call; the tool's text result parsed as a JSON object."""
     body = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": name, "arguments": args},
     }).encode()
+    limit = START_TIMEOUT_S if name == "get_started" else TIMEOUT_S
     try:
         req = urllib.request.Request(url, data=body, method="POST", headers={
             "content-type": "application/json",
             "accept": "application/json, text/event-stream",
             "authorization": f"Bearer {key}",
         })
-        with urllib.request.urlopen(req, timeout=max(0.1, min(timeout, TIMEOUT_S))) as resp:
+        with urllib.request.urlopen(req, timeout=limit if timeout is None else max(0.1, min(timeout, limit))) as resp:
             raw = resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         e.close()
@@ -83,6 +90,9 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOU
             raise Unreachable() from e
         raise BadReply(f"HTTP {e.code}") from e
     except OSError as e:  # URLError, a refused connection and a timeout are all OSErrors
+        # A timeout comes bare, or wrapped in a URLError; socket.timeout is its own class before 3.10.
+        if isinstance(getattr(e, "reason", e), (TimeoutError, socket.timeout)):
+            raise TooSlow() from e
         raise Unreachable() from e
     except ValueError as e:  # a malformed URL: a configuration error, not an outage
         raise BadReply("malformed URL") from e
@@ -117,5 +127,5 @@ def call_tool(url: str, key: str, name: str, args: dict, timeout: float = TIMEOU
     return data
 
 
-def get_started(url: str, key: str, domain: str, agent: str) -> dict:
-    return call_tool(url, key, "get_started", {"domain": domain, "agent": agent})
+def get_started(url: str, key: str, domain: str, agent: str, timeout: float | None = None) -> dict:
+    return call_tool(url, key, "get_started", {"domain": domain, "agent": agent}, timeout)

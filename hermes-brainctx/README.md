@@ -7,7 +7,7 @@ Loads your brainctx binding rules and resume point into every Hermes session thr
     hermes plugins install brainctx/plugins/hermes-brainctx
     hermes memory setup brainctx
 
-Make an API key in brainctx's Settings (https://brainctx.com). Setup asks for it (stored in `.env` as `BRAINCTX_API_KEY`), a working space (`BRAINCTX_SPACE`; `BRAINCTX_DOMAIN`, its old name, is still read) and the MCP URL (`BRAINCTX_URL`, default `https://mcp.brainctx.com/mcp`). It sets `memory.provider: brainctx`, turns off Hermes's built-in memory (`memory.memory_enabled` and `memory.user_profile_enabled` false), and points `skills.create_dir` at `<hermes_home>/skills-brainctx`. A re-run prompts again with the current values as defaults, then makes one `get_started` call to check them (it saves anyway only if brainctx is unreachable, in case you are offline; a rejected key or unknown space changes nothing).
+Make an API key in brainctx's Settings (https://brainctx.com). Setup asks for it (stored in `.env` as `BRAINCTX_API_KEY`), a working space (`BRAINCTX_SPACE`; `BRAINCTX_DOMAIN`, its old name, is still read) and the MCP URL (`BRAINCTX_URL`, default `https://mcp.brainctx.com/mcp`). It sets `memory.provider: brainctx`, turns off Hermes's built-in memory (`memory.memory_enabled` and `memory.user_profile_enabled` false), and points `skills.create_dir` at `<hermes_home>/skills-brainctx`. A re-run prompts again with the current values as defaults, then makes one `get_started` call to check them (it waits up to 20 s; if brainctx is too slow or cannot be reached it saves anyway and says the key and space were not checked; a rejected key or unknown space changes nothing).
 
 ## Installed under the old name (brainlink)?
 
@@ -21,10 +21,10 @@ A full key does everything below. A bot key (new) loads your rules, resume point
 
 ## What it does
 
-- At session start it makes one `get_started` call (5 s timeout) and puts the result in the system prompt: your rules first (labelled binding), then the inbox count and its hint, then the proposed rules awaiting the user's confirmation with their hint and total, then the resume point, threads and the rest. Over 12,000 bytes, whole trailing sections are dropped and named in one closing line.
+- At session start it makes one `get_started` call (20 s timeout, and the chat waits for it; 5 s for the refetch after a compression or an undo) and puts the result in the system prompt: your rules first (labelled binding), then the inbox count and its hint, then the proposed rules awaiting the user's confirmation with their hint and total, then the resume point, threads and the rest. Over 12,000 bytes, whole trailing sections are dropped and named in one closing line.
 - A new or resumed session refetches. A failed refetch keeps the previous text, unless the server did not load the space: then the notice below replaces it.
 - Cron runs get the same text.
-- Failures never raise. The prompt gets one line instead: key rejected, brainctx unreachable (call `get_started` yourself, do not treat memory as empty), the error brainctx returned, or that the server did not load the space (one that does not know spaces yet), in which case skills are not synced either. A missing key or space keeps the provider inactive.
+- Failures never raise. The prompt gets one line instead: key rejected, brainctx too slow to answer or could not be reached (call `get_started` yourself, do not treat memory as empty), the error brainctx returned, or that the server did not load the space (one that does not know spaces yet), in which case skills are not synced either. A missing key or space keeps the provider inactive.
 
 brainctx's tools (search, save and the rest) come from its MCP server, which this plugin does not replace. Add it to `mcp_servers` as usual.
 

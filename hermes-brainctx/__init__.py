@@ -24,6 +24,7 @@ class State(Enum):
     LOADED = "loaded"
     REJECTED = "key rejected"
     UNREACHABLE = "unreachable"
+    TOO_SLOW = "too slow"
     ERROR = "error"
     NO_SPACE = "space not loaded"
 
@@ -50,7 +51,10 @@ def _notice(state: State, domain: str, agent: str, detail: str = "") -> str:
         return ("[brainctx: the API key was rejected, so no memory was loaded this session. "
                 "Ask the owner to issue a new key; do not treat memory as empty.]")
     if state is State.UNREACHABLE:
-        return (f"[brainctx: unreachable, so no memory was loaded this session. "
+        return (f"[brainctx: could not be reached, so no memory was loaded this session. "
+                f"Call {call} yourself; do not treat memory as empty.]")
+    if state is State.TOO_SLOW:
+        return (f"[brainctx: too slow to answer, so no memory was loaded this session. "
                 f"Call {call} yourself; do not treat memory as empty.]")
     if state is State.NO_SPACE:
         return f"[brainctx: {detail}. No memory was loaded and skills are not synced; do not treat memory as empty. Tell the user.]"
@@ -102,14 +106,16 @@ class BrainctxProvider(MemoryProvider):
         # The id's tail: its head is a prefix such as `local-` or a date.
         return f"hermes/{self._session_id[-6:]}"
 
-    def _fetch(self) -> Block:
+    def _fetch(self, timeout: float | None = None) -> Block:
         """One get_started call mapped to a Block. Never raises."""
         agent = self._agent()
         try:
-            v = client.get_started(self._url, self._key, self._domain, agent)
+            v = client.get_started(self._url, self._key, self._domain, agent, timeout)
             return Block(State.LOADED, view.render(v, self._domain, agent))
         except client.Rejected:
             return Block(State.REJECTED, _notice(State.REJECTED, self._domain, agent))
+        except client.TooSlow:
+            return Block(State.TOO_SLOW, _notice(State.TOO_SLOW, self._domain, agent))
         except client.Unreachable:
             return Block(State.UNREACHABLE, _notice(State.UNREACHABLE, self._domain, agent))
         except client.NoSpace as e:
@@ -169,7 +175,9 @@ class BrainctxProvider(MemoryProvider):
     def on_session_switch(self, new_session_id: str, *, parent_session_id: str = "",
                           reset: bool = False, rewound: bool = False, **kwargs) -> None:
         self._session_id = new_session_id or self._session_id
-        fresh = self._fetch()
+        # A compression and an undo come in the middle of a chat: not a start, so the short limit.
+        mid_chat = rewound or kwargs.get("reason") == "compression"
+        fresh = self._fetch(client.TIMEOUT_S if mid_chat else client.START_TIMEOUT_S)
         # A failed refresh keeps the previous view; with none, it shows the failure. A server
         # that lost the space replaces it, so the skill sync stops.
         if fresh.state in (State.LOADED, State.NO_SPACE) or self._block.state is not State.LOADED:
@@ -205,8 +213,10 @@ class BrainctxProvider(MemoryProvider):
         try:
             client.get_started(url, key, domain, "hermes/setup")
             print("  Connected to brainctx.")
+        except client.TooSlow:
+            print("  Warning: brainctx was too slow to answer, so the key and space were not checked. Saving anyway.")
         except client.Unreachable:
-            print("  Warning: brainctx is unreachable (offline?). Saving anyway.")
+            print("  Warning: brainctx could not be reached (offline?), so the key and space were not checked. Saving anyway.")
         except client.Rejected:
             print("\n  brainctx rejected this key. Nothing was changed; run setup again.\n")
             return

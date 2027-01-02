@@ -2,15 +2,17 @@
 
 brainctx is one shared memory for your AI clients and teammates. This plugin connects Claude Code and Codex to it.
 
-| | Claude Code | Codex |
-|---|---|---|
-| brainctx MCP tools | yes (a `brainctx setup` key, else OAuth) | yes (a `brainctx setup` key in Codex's own config, else OAuth) |
-| `brainctx` skill: call `get_started` first, follow workspace skills | yes | yes |
-| Hook: nudge to save after shipped work | yes | yes, once you trust the hooks |
-| Hooks: rules at session start, subagent rules, tool triggers | with the `brainctx` CLI; without it, one line asking the agent to call `get_started` | the same, once you trust the hooks |
-| Hook: the space board (which sessions work in this space, on any machine, and the messages they leave each other) | with the `brainctx` CLI | the same, once you trust the hooks |
-| Hooks: saved fixes shown when a tool fails, the last asks of your previous session, the cost of waking an idle subagent | yes | no (they read what only Claude Code has) |
-| Lean `worker` subagent (shell, file, web and brainctx tools only) | yes | no (Claude Code agent definition) |
+| | Claude Code | Codex | Grok Build |
+|---|---|---|---|
+| brainctx MCP tools | yes (a `brainctx setup` key, else OAuth) | yes (a `brainctx setup` key in Codex's own config, else OAuth) | yes |
+| `brainctx` skill: call `get_started` first, follow workspace skills | yes | yes | not checked |
+| Hook: nudge to save after shipped work | yes | yes, once you trust the hooks | not checked |
+| Hooks: rules at session start, subagent rules, tool triggers | with the `brainctx` CLI; without it, one line asking the agent to call `get_started` | the same, once you trust the hooks | rules at session start: not in a headless run in an untrusted folder; the rest not checked |
+| Hook: the space board (which sessions work in this space, on any machine, and the messages they leave each other) | with the `brainctx` CLI | the same, once you trust the hooks | not checked |
+| Hooks: saved fixes shown when a tool fails, the last asks of your previous session, the cost of waking an idle subagent | yes | no (they read what only Claude Code has) | not checked |
+| Lean `worker` subagent (shell, file, web and brainctx tools only) | yes | no (Claude Code agent definition) | not checked |
+
+Grok Build loads the plugin from the Claude Code marketplace list. Checked with the plugin under its old name, brainlink: Grok Build 1.0.92, and 2.0.9, where `grok inspect` lists its hooks.
 
 ## Install
 
